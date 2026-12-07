@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Shagun · Host setup and guest giving</title><meta name="description" content="Two mobile-first Shagun mocks: host setup and a guest wishlist. No real payments."><meta name="theme-color" content="#faf6ed"><link rel="stylesheet" href="style.css"><script src="app.js" defer></script></head>
+<body><svg class="defs" aria-hidden="true" xmlns="http://www.w3.org/2000/svg"><symbol id="flower" viewBox="0 0 60 60"><path d="M30 4Q42 17 30 30Q18 17 30 4Zm26 26Q43 42 30 30Q43 18 56 30ZM30 56Q18 43 30 30Q42 43 30 56ZM4 30Q17 18 30 30Q17 42 4 30Z" fill="none" stroke="currentColor" stroke-width="1.3"/><circle cx="30" cy="30" r="5" fill="currentColor"/><path d="M12 12l8 8m28-8-8 8m8 28-8-8m-28 8 8-8" stroke="currentColor" stroke-width="1.2"/></symbol><symbol id="plane" viewBox="0 0 48 48"><path d="M8 27l31-15-8 27-7-11-16-1Zm16 1 15-16M7 38h11M12 43h12" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/><path d="M7 12h11m-5-5v10" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></symbol><symbol id="gold" viewBox="0 0 48 48"><path d="m9 20 6-8h18l6 8-15 20L9 20Zm0 0h30m-24-8 4 8 5 20 5-20 4-8m-14 8 5-8 5 8" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/><path d="M39 6h6m-3-3v6M6 35h5m-2.5-2.5v5" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></symbol><symbol id="heart" viewBox="0 0 48 48"><path d="m24 38-15-15c-9-10 5-20 15-9 10-11 24-1 15 9L24 38Z" fill="none" stroke="currentColor" stroke-width="1.8"/></symbol></svg>
+<header class="sitehead"><div class="shell toprow"><a class="wordmark" href="#host" aria-label="Shagun host view"><svg aria-hidden="true"><use href="#flower"/></svg>Shagun</a><span class="badge"><i></i> Prototype</span></div></header>
+<nav class="shell mock-nav" aria-label="Prototype views"><a id="host-link" href="#host">Host view</a><a id="guest-link" href="#guest">Guest view</a></nav>
+<main id="stage" class="shell" tabindex="-1">
+<section id="host" class="view">
+<div id="host-login">
+<div class="setup-cover"><svg aria-hidden="true"><use href="#flower"/></svg><div class="label light">FOR THE WEDDING COUPLE</div><h1>Your wedding.<br>Your shagun.</h1><p>Set up the gifts you’d love to receive.</p></div>
+<div class="intro compact"><div class="label">HOST LOGIN</div><h2>Welcome to Shagun</h2><p>Sign in to set up your guest list, wishlist and payment details.</p></div>
+<form id="login-form"><label class="field" for="host-email">Email address</label><input class="control" id="host-email" type="email" autocomplete="off" value="couple@example.com" required><button type="submit" class="primary">Continue to host setup</button></form>
+<p class="subtle centered">Demo login only. No email is sent and no account is created.</p>
+</div>
+<div id="host-setup" hidden>
+<div class="intro compact setup-title"><div><div class="label">HOST SETUP</div><h1>Your wedding</h1><p>Make your gift page feel like you.</p></div><button id="logout" type="button" class="textbtn">Log out</button></div>
+<form id="setup-form">
+<section class="setup-card"><h2>Wedding details</h2><label class="field" for="couple-name">Couple’s names</label><input class="control" id="couple-name" required maxlength="70" placeholder="Aditi & Rohan"></section>
+<section class="setup-card"><div class="section-head"><div><h2>Guest list</h2><p>Optional. A language helps personalize the thank-you. Guests won’t see this list.</p></div></div><div id="host-guests" class="editor-list"></div><button id="add-guest" class="secondary" type="button">Add guest</button></section>
+<section class="setup-card"><h2>Wishlist</h2><p>Set a target for each wish. Guests can still give any amount.</p><div id="host-wishes" class="editor-list"></div><button id="add-wish" class="secondary" type="button">Add wish</button></section>
+<section class="setup-card"><h2>Receive gifts</h2><p>The couple’s UPI ID is where gifts would go in a live version.</p><label class="field" for="upi">UPI ID</label><input class="control" id="upi" type="text" inputmode="email" autocomplete="off" spellcheck="false" placeholder="couple@upi" maxlength="120" aria-describedby="upi-note"><p class="subtle" id="upi-note">Use a sample ID here. The prototype won’t open a UPI app or take a payment.</p></section>
+<div class="setup-actions"><button class="primary" type="submit">Save wedding setup</button><button class="secondary" id="preview-guest" type="button">Open guest preview</button><p id="save-status" class="subtle" role="status"></p></div>
+</form>
+<section class="setup-card ledger-block"><div class="ledger-head"><h2>Gift ledger</h2><span class="badge">Simulated</span></div><div id="ledger-list" aria-live="polite"></div></section>
+</div>
+</section>
+<section id="guest" class="view" hidden>
+<div class="invitation"><div class="arch"></div><svg class="corner top" aria-hidden="true"><use href="#flower"/></svg><svg class="corner bottom" aria-hidden="true"><use href="#flower"/></svg><svg class="crest" aria-hidden="true"><use href="#flower"/></svg><div class="label light">A WEDDING SHAGUN</div><h1 id="guest-couple">Aditi &amp; Rohan</h1><p>A little love for what comes next.</p><div class="rule"></div><div class="inscription">With love and blessings</div></div>
+<div id="guest-give">
+<div class="intro"><div class="label">THE DIGITAL SHAGUN ENVELOPE</div><h2>Send a little love.</h2><p>Pick a wish and give whatever feels right. There’s no guest login.</p></div>
+<form id="give-form"><label class="field" for="guest-name">Your name <span>Optional</span></label><input class="control" id="guest-name" maxlength="70" autocomplete="off" placeholder="Leave blank to give anonymously">
+<fieldset class="wish-field"><legend>Pick a wish</legend><div id="guest-wishes" class="wishes"></div></fieldset>
+<label class="field" for="gift-amount">Your gift amount</label><div class="amount"><span>₹</span><input id="gift-amount" type="number" inputmode="numeric" min="1" max="99999999" step="1" placeholder="501" required></div>
+<label class="field" for="blessing">A note for the couple <span>Optional</span></label><textarea id="blessing" rows="2" maxlength="200" placeholder="Write a little blessing…"></textarea>
+<button class="primary" id="review-gift" type="submit">Review gift</button><p class="subtle centered">Prototype only. No money will move.</p>
+</form>
+</div>
+<section id="guest-review" hidden><div class="intro compact"><div class="label">BEFORE YOU PAY</div><h2>Review your shagun</h2><p>Make sure these details look right.</p></div><div class="receipt"><div><span class="label">YOUR WISH</span><strong id="review-wish"></strong></div><b id="review-total"></b></div><p id="review-payee" class="subtle"></p><button class="primary" id="confirm-gift" type="button">Simulate UPI payment</button><button class="textbtn wide" id="edit-gift" type="button">Edit gift</button></section>
+<section id="guest-thanks" hidden><article class="thanks-card"><svg aria-hidden="true"><use href="#flower"/></svg><div class="label">A LITTLE NOTE FROM US</div><h2 id="thanks-title"></h2><p id="thanks-line"></p><div class="rule"></div><p class="sign" id="thanks-couple"></p></article><div class="receipt"><div><span class="label">DEMO GIFT RECORDED</span><strong id="receipt-wish"></strong></div><b id="receipt-amount"></b></div><p class="subtle centered">Simulated only. No charge was made.</p><button class="textbtn wide" id="another-gift" type="button">Send another demo gift</button></section>
+</section>
+</main>
+<footer class="shell foot"><span>Shagun · Mobile web mock</span><span>Use sample details only</span></footer>
+</body></html>
