@@ -1,5 +1,7 @@
 "use client";
 
+import GuestLinkPanel from "./guest-link-panel";
+
 import { createClient, type Session } from "@supabase/supabase-js";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { demoDraft, emptyDraft, languages, toDraft, validateDraft, type Guest, type HostDraft, type HostSetup, type Language, type Wish } from "./host-model";
@@ -241,6 +243,9 @@ export default function HostPage() {
                   <button type="submit" className="primary" disabled={busy}>{busy ? "Saving…" : "Save wedding setup"}</button>
                 </div>
               </form>
+            )}
+            {!demo && supabase && hostId && !checking && !loadFailed && loadedHost === hostId && (
+              <div className="mt-4"><GuestLinkPanel key={hostId} client={supabase} hostId={hostId} /></div>
             )}
           </>
         )}
