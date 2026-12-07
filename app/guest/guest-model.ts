@@ -1,3 +1,23 @@
+export type PublicWish = { id: string; name: string; targetPaise: number; note?: string };
+export type PublicWedding = { couple: string; wishes: readonly PublicWish[] };
+
+export function isGuestToken(value: unknown): value is string {
+  return typeof value === "string" && /^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/i.test(value);
+}
+
+export function toPublicWedding(data: unknown): PublicWedding | null {
+  if (typeof data !== "object" || data === null || !("couple" in data) || !("wishes" in data)) return null;
+  if (typeof data.couple !== "string" || !data.couple.trim() || !Array.isArray(data.wishes)) return null;
+  const wishes: PublicWish[] = [];
+  if (data.wishes.length < 1 || data.wishes.length > 50) return null;
+  for (const item of data.wishes) {
+    if (!item || typeof item.id !== "string" || typeof item.name !== "string" ||
+        !Number.isSafeInteger(item.targetPaise) || item.targetPaise < 1 || item.targetPaise > 999999999) return null;
+    wishes.push({ id: item.id, name: item.name, targetPaise: item.targetPaise });
+  }
+  return { couple: data.couple, wishes };
+}
+
 export const publicDemo = {
   couple: "Aditi & Rohan",
   wishes: [

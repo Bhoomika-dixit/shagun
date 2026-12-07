@@ -1,16 +1,15 @@
 "use client";
 
 import { useEffect, useRef, useState, type FormEvent } from "react";
-import { formatAmount, parseAmount, publicDemo, thankYous, type ThankYouLanguage } from "./guest-model";
+import { formatAmount, parseAmount, thankYous, type PublicWedding, type PublicWish, type ThankYouLanguage } from "./guest-model";
 import styles from "./guest.module.css";
 
-type Wish = (typeof publicDemo.wishes)[number];
-type Gift = { wish: Wish; paise: number; name: string; language: ThankYouLanguage };
+type Gift = { wish: PublicWish; paise: number; name: string; language: ThankYouLanguage };
 type Stage = "wishlist" | "review" | "thanks";
 
-export default function GuestEnvelope() {
+export default function GuestEnvelope({ wedding, sample }: { wedding: PublicWedding; sample: boolean }) {
   const [stage, setStage] = useState<Stage>("wishlist");
-  const [wish, setWish] = useState<Wish>(publicDemo.wishes[0]);
+  const [wish, setWish] = useState<PublicWish | undefined>(wedding.wishes[0]);
   const [amount, setAmount] = useState("");
   const [name, setName] = useState("");
   const [language, setLanguage] = useState<ThankYouLanguage>("en");
@@ -29,6 +28,7 @@ export default function GuestEnvelope() {
 
   function review(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    if (!wish) return;
     const paise = parseAmount(amount);
     if (paise === null) {
       setError("Enter a positive amount in rupees with up to two decimal places.");
@@ -51,7 +51,7 @@ export default function GuestEnvelope() {
   function startOver() {
     submitted.current = false;
     setGift(null);
-    setWish(publicDemo.wishes[0]);
+    setWish(wedding.wishes[0]);
     setAmount("");
     setName("");
     setLanguage("en");
@@ -60,30 +60,33 @@ export default function GuestEnvelope() {
     setStage("wishlist");
   }
 
+  if (!wish) return <main className="shell"><h1>No wishes yet</h1><p>Check back with the couple later.</p></main>;
+
   return (
     <>
-      <header className="top"><div className="shell top-inner"><span className="brand"><span aria-hidden="true">✦</span> shagun.</span><span className="badge">Demo · No real payment</span></div></header>
+      <header className="top"><div className="shell top-inner"><span className="brand"><span aria-hidden="true">✦</span> shagun.</span><span className="badge">{sample ? "Sample wedding" : "Wedding wishlist"}</span></div></header>
       <main className={`shell ${styles.main}`}>
         {stage === "wishlist" ? (
           <>
             <div className={styles.invite}>
               <p className="eyebrow">With love from</p>
-              <h1 ref={heading} tabIndex={-1}>{publicDemo.couple}</h1>
+              <h1 ref={heading} tabIndex={-1}>{wedding.couple}</h1>
               <p className="sub">The best gift is having you with us. If you’d like to send a little shagun, here are a few things we’re dreaming about.</p>
             </div>
             <form onSubmit={review} noValidate>
               <fieldset className={styles.wishes}>
                 <legend><h2>Our wishlist</h2></legend>
-                {publicDemo.wishes.map(item => (
+                {wedding.wishes.map(item => (
                   <label key={item.id} className={styles.wish}>
-                    <input type="radio" name="wish" checked={wish.id === item.id} onChange={() => setWish(item)} />
-                    <span className={styles.wishText}><strong>{item.name}</strong><span>{item.note}</span><span className={styles.target}>Gift goal: {formatAmount(item.targetPaise)}</span></span>
+                    <input type="radio" name="wish" checked={wish?.id === item.id} onChange={() => setWish(item)} />
+                    <span className={styles.wishText}><strong>{item.name}</strong>{item.note && <span>{item.note}</span>}<span className={styles.target}>Gift goal: {formatAmount(item.targetPaise)}</span></span>
                   </label>
                 ))}
               </fieldset>
               <section className="sheet" aria-labelledby="gift-details">
                 <p className="eyebrow">Your envelope</p>
                 <h2 id="gift-details">Send a little shagun</h2>
+                <p className="hint">Contributions here are simulated. No money moves.</p>
                 <label htmlFor="guest-amount">Your amount (₹)</label>
                 <input ref={amountInput} id="guest-amount" inputMode="decimal" placeholder="501" value={amount} maxLength={10} aria-invalid={!!error} aria-describedby={error ? "amount-error" : "amount-hint"} onChange={e => { setAmount(e.target.value); setError(""); }} />
                 {error ? <p id="amount-error" className="error" role="alert">{error}</p> : <p id="amount-hint" className="hint">Any positive amount is welcome. The gift goal isn’t a minimum.</p>}
