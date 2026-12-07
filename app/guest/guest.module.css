@@ -1,0 +1,18 @@
+.main { max-width: 37rem; }
+.invite { text-align: center; padding: clamp(1.4rem, 7vw, 3rem) 1rem 1.4rem; }
+.invite p:last-child { max-width: 29rem; margin-inline: auto; }
+.wishes { margin-bottom: 1.25rem; }
+.wishes legend { padding: 0; }
+.wish { display: flex; align-items: flex-start; gap: .85rem; padding: .9rem 1rem; border: 1px solid var(--line); border-radius: .9rem; background: var(--white); cursor: pointer; }
+.wish:has(input:checked) { border-color: var(--wine); background: #fff7fa; box-shadow: inset 0 0 0 1px var(--wine); }
+.wish input { min-height: auto; padding: 0; margin-top: .28rem; width: 1.15rem; height: 1.15rem; flex: none; accent-color: var(--wine); }
+.wishText { display: grid; gap: .15rem; color: var(--muted); font-weight: 400; }
+.wishText strong { color: var(--ink); font-size: 1rem; }
+.target { font-size: .82rem; color: var(--wine); font-weight: 700; }
+.action { margin-top: .85rem; }
+.summary { margin-top: 1rem; }
+.summary h1 { font-size: clamp(2rem, 8vw, 3.25rem); }
+.summary dl { border-block: 1px solid var(--line); margin-block: 1rem; padding-block: .65rem; display: grid; gap: .4rem; }
+.summary dl div { display: grid; grid-template-columns: 5rem minmax(0, 1fr); gap: .6rem; }
+.summary dt { color: var(--muted); }
+.summary dd { font-weight: 680; overflow-wrap: anywhere; }
