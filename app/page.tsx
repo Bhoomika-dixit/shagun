@@ -1,5 +1,6 @@
 "use client";
 
+import DemoLedgerPanel from "./demo-ledger-panel";
 import GuestLinkPanel from "./guest-link-panel";
 
 import { createClient, type Session } from "@supabase/supabase-js";
@@ -245,7 +246,10 @@ export default function HostPage() {
               </form>
             )}
             {!demo && supabase && hostId && !checking && !loadFailed && loadedHost === hostId && (
-              <div className="mt-4"><GuestLinkPanel key={hostId} client={supabase} hostId={hostId} /></div>
+              <div className="mt-4 space-y-4" key={hostId}>
+                <GuestLinkPanel client={supabase} hostId={hostId} />
+                <DemoLedgerPanel client={supabase} />
+              </div>
             )}
           </>
         )}

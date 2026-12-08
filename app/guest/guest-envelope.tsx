@@ -7,7 +7,8 @@ import styles from "./guest.module.css";
 type Gift = { wish: PublicWish; paise: number; name: string; language: ThankYouLanguage };
 type Stage = "wishlist" | "review" | "thanks";
 
-export default function GuestEnvelope({ wedding, sample }: { wedding: PublicWedding; sample: boolean }) {
+export default function GuestEnvelope({ wedding, linkToken }: { wedding: PublicWedding; linkToken?: string }) {
+  const sample = !linkToken;
   const [stage, setStage] = useState<Stage>("wishlist");
   const [wish, setWish] = useState<PublicWish | undefined>(wedding.wishes[0]);
   const [amount, setAmount] = useState("");
@@ -19,6 +20,9 @@ export default function GuestEnvelope({ wedding, sample }: { wedding: PublicWedd
   const heading = useRef<HTMLHeadingElement>(null);
   const amountInput = useRef<HTMLInputElement>(null);
   const submitted = useRef(false);
+  const submissionKey = useRef<string | null>(null);
+  const [saving, setSaving] = useState(false);
+  const [saveError, setSaveError] = useState("");
 
   useEffect(() => {
     if (nextFocus.current === "title") heading.current?.focus();
@@ -41,15 +45,45 @@ export default function GuestEnvelope({ wedding, sample }: { wedding: PublicWedd
     setStage("review");
   }
 
-  function simulate() {
+  async function simulate() {
     if (stage !== "review" || !gift || submitted.current) return;
     submitted.current = true;
-    nextFocus.current = "title";
-    setStage("thanks");
+    setSaveError("");
+    setSaving(true);
+    try {
+      if (linkToken) {
+        const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
+        const key = process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY;
+        if (!url || !key?.startsWith("sb_publishable_")) throw new Error("Demo storage unavailable");
+        submissionKey.current ??= crypto.randomUUID();
+        const result = await fetch(new URL("/rest/v1/rpc/record_demo_gift", url), {
+          method: "POST",
+          headers: { apikey: key, "Content-Type": "application/json" },
+          body: JSON.stringify({
+            link_token: linkToken, wish_key: gift.wish.id, gift_paise: gift.paise,
+            guest_name: gift.name || null, dedup_key: submissionKey.current,
+          }),
+          signal: AbortSignal.timeout(8000),
+        });
+        if (!result.ok) throw new Error("Demo storage failed");
+        if (await result.json() !== true) {
+          setSaveError("This wish or wedding link is no longer available. Reopen the link to check the latest wishlist.");
+          return;
+        }
+      }
+      nextFocus.current = "title";
+      setStage("thanks");
+    } catch {
+      setSaveError("Couldn’t confirm that your demo gift was saved. Try again; it won’t be counted twice.");
+    } finally {
+      submitted.current = false;
+      setSaving(false);
+    }
   }
 
   function startOver() {
-    submitted.current = false;
+    submissionKey.current = null;
+    setSaveError("");
     setGift(null);
     setWish(wedding.wishes[0]);
     setAmount("");
@@ -112,10 +146,11 @@ export default function GuestEnvelope({ wedding, sample }: { wedding: PublicWedd
             </dl>
             {stage === "review" ? <>
               <p className="hint">This is a simulation. It won’t open a UPI app or transfer money.</p>
-              <button type="button" className="primary w-full" onClick={simulate}>Simulate UPI payment</button>
-              <button type="button" className={`quiet w-full ${styles.action}`} onClick={() => { nextFocus.current = "amount"; setStage("wishlist"); }}>Edit details</button>
+              {saveError && <p className="error" role="alert">{saveError}</p>}
+              <button type="button" className="primary w-full" onClick={simulate} disabled={saving}>{saving ? "Saving demo gift…" : "Simulate UPI payment"}</button>
+              <button type="button" className={`quiet w-full ${styles.action}`} disabled={saving || !!submissionKey.current} onClick={() => { setSaveError(""); nextFocus.current = "amount"; setStage("wishlist"); }}>Edit details</button>
             </> : <>
-              <p className="hint">Demo complete. No money moved and nothing was saved to a server.</p>
+              <p className="hint">{sample ? "Demo complete. No money moved and nothing was saved to a server." : "Saved to the couple’s private demo ledger. No money moved."}</p>
               <button type="button" className="primary w-full" onClick={startOver}>Back to wishlist</button>
             </>}
           </section>
