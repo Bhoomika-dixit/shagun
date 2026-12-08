@@ -19,7 +19,7 @@ function LinkMessage({ unavailable = false }: { unavailable?: boolean }) {
 
 export default async function GuestPage({ searchParams }: { searchParams: Promise<{ w?: string | string[] }> }) {
   const { w } = await searchParams;
-  if (w === undefined) return <GuestEnvelope wedding={publicDemo} sample />;
+  if (w === undefined) return <GuestEnvelope wedding={publicDemo} />;
   if (!isGuestToken(w)) return <LinkMessage />;
 
   const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
@@ -39,7 +39,7 @@ export default async function GuestPage({ searchParams }: { searchParams: Promis
     const data: unknown = await response.json();
     if (data === null) return <LinkMessage />;
     const wedding = toPublicWedding(data);
-    return wedding ? <GuestEnvelope key={w} wedding={wedding} sample={false} /> : <LinkMessage unavailable />;
+    return wedding ? <GuestEnvelope key={w} wedding={wedding} linkToken={w} /> : <LinkMessage unavailable />;
   } catch {
     return <LinkMessage unavailable />;
   }
