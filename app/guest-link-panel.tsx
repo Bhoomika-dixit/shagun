@@ -5,6 +5,40 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 
 type LinkStatus = { share_token: string; published: boolean };
 
+function InviteQr({ url }: { url: string }) {
+  const [png, setPng] = useState("");
+  const [failed, setFailed] = useState(false);
+
+  useEffect(() => {
+    let active = true;
+    // Generate locally: the unlisted wedding link never goes to a QR service.
+    void import("qrcode")
+      .then(({ default: QRCode }) => QRCode.toDataURL(url, {
+        errorCorrectionLevel: "Q",
+        margin: 4,
+        width: 1024,
+      }))
+      .then(image => { if (active) setPng(image); })
+      .catch(() => { if (active) setFailed(true); });
+    return () => { active = false; };
+  }, [url]);
+
+  if (!png) return <p className="hint" role="status">{failed
+    ? "Couldn’t make the QR code. You can still copy the link."
+    : "Preparing your invite QR code…"}</p>;
+
+  return (
+    <div className="mt-4 flex flex-wrap items-center gap-x-4 gap-y-2 rounded-xl border border-[var(--line)] p-3">
+      <img src={png} width={112} height={112} className="shrink-0 rounded border border-[var(--line)] bg-white" alt="QR code for this wedding’s guest link" />
+      <div>
+        <p className="text-sm font-bold">QR for your wedding invite</p>
+        <a className="secondary inline-flex min-h-11 items-center rounded-[.65rem] px-[.9rem] font-bold focus-visible:outline-2 focus-visible:outline-offset-2"
+          href={png} download="shagun-wedding-invite-qr.png">Download QR (PNG)</a>
+      </div>
+    </div>
+  );
+}
+
 export default function GuestLinkPanel({ client, hostId }: { client: SupabaseClient; hostId: string }) {
   const [link, setLink] = useState<LinkStatus | null>(null);
   const [origin, setOrigin] = useState("");
@@ -71,13 +105,15 @@ export default function GuestLinkPanel({ client, hostId }: { client: SupabaseCli
     <section className="sheet" aria-labelledby="guest-link-heading">
       <p className="eyebrow">05 · Invite your guests</p>
       <h2 id="guest-link-heading">Guest link</h2>
-      <p className="hint">Save your setup first, then publish the couple’s names and wishlist. Anyone with the link can view the wishlist without signing in. Guest names and your UPI ID stay private.</p>
+      <p className="hint">Your host account has one guest link. The link and QR stay the same when you republish. Anyone with the link can see the couple’s names and wishlist. Guest names and your UPI ID stay private.</p>
       {loaded && <>
         {shareUrl && <>
           <label htmlFor="guest-share-url">Shareable link</label>
           <input id="guest-share-url" readOnly value={shareUrl} onFocus={e => e.target.select()} />
           <button type="button" className="secondary" onClick={copy} disabled={busy}>Copy link</button>
+          <InviteQr key={shareUrl} url={shareUrl} />
         </>}
+        {link && !link.published && <p className="hint">Your link and any printed QR are off. Publishing again reactivates the same link and QR.</p>}
         <div className="flex flex-wrap gap-2">
           <button type="button" className="secondary" onClick={() => update(true)} disabled={busy}>
             {link?.published ? "Republish saved wishlist" : "Publish saved wishlist"}
