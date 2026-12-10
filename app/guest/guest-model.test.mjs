@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { formatAmount, parseAmount, publicDemo, thankYous, isGuestToken, toPublicWedding } from "./guest-model.ts";
+import { formatAmount, parseAmount, publicDemo, thankYous, isGuestToken, toPublicWedding, readGiftAttempt } from "./guest-model.ts";
+import { guestShareUrl } from "../guest-share-url.ts";
 
 test("accepts small and partial gifts and preserves paise", () => {
   assert.equal(parseAmount("0.01"), 1);
@@ -32,4 +33,27 @@ test("public data is projected without private or unrecognized fields", () => {
   assert.deepEqual(toPublicWedding(data), { couple: "Ria & Sai", wishes: [{ id: "trip", name: "Trip", targetPaise: 50100 }] });
   assert.equal(toPublicWedding({ ...data, wishes: [{ id: "x", name: "x", targetPaise: 0 }] }), null);
   assert.equal(toPublicWedding(null), null);
+});
+
+test("the same invitation points at the public origin even from a preview", () => {
+  const publicOrigin = "https://shagun.example";
+  const token = "de305d54-75b4-431b-adb2-eb6b9e546014";
+  const expected = `${publicOrigin}/guest?w=${token}`;
+  assert.equal(guestShareUrl(publicOrigin, "https://staging.example", token), expected);
+  assert.equal(guestShareUrl(publicOrigin, publicOrigin, token), expected);
+  assert.equal(guestShareUrl(undefined, "https://staging.example", token), "");
+  assert.equal(guestShareUrl(undefined, "http://localhost:3000", token), `http://localhost:3000/guest?w=${token}`);
+  assert.equal(guestShareUrl("https://shagun.example/path", "https://staging.example", token), "");
+});
+
+test("restores the same pending or confirmed gift after a refresh", () => {
+  const attempt = { key: "de305d54-75b4-431b-adb2-eb6b9e546014", gift: {
+    paise: 50100, name: "", language: "kn", wish: { id: "trip", name: "Japan trip", targetPaise: 7500000 },
+  }, phase: "pending" };
+  assert.deepEqual(readGiftAttempt(JSON.stringify(attempt)), attempt);
+  const done = { ...attempt, phase: "confirmed" };
+  assert.deepEqual(readGiftAttempt(JSON.stringify(done)), done);
+  assert.equal(readGiftAttempt("{broken"), null);
+  assert.equal(readGiftAttempt(JSON.stringify({ ...attempt, key: "bad" })), null);
+  assert.equal(readGiftAttempt(JSON.stringify({ ...attempt, gift: { ...attempt.gift, language: "bad" } })), null);
 });

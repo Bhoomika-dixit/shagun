@@ -35,6 +35,27 @@ export const thankYous = {
 
 export type ThankYouLanguage = keyof typeof thankYous;
 
+export type Gift = { wish: PublicWish; paise: number; name: string; language: ThankYouLanguage };
+export type GiftAttempt = { key: string; gift: Gift; phase: "pending" | "confirmed" };
+
+export function readGiftAttempt(raw: string | null): GiftAttempt | null {
+  if (!raw) return null;
+  try {
+    const attempt: Partial<GiftAttempt> | null = JSON.parse(raw);
+    if (!attempt || !isGuestToken(attempt.key) || !["pending", "confirmed"].includes(attempt.phase ?? "")) return null;
+    const gift = attempt.gift;
+    if (!gift || !gift.wish || typeof gift.wish.id !== "string" || !/^[A-Za-z0-9_-]{1,100}$/.test(gift.wish.id)
+      || typeof gift.wish.name !== "string" || !gift.wish.name || gift.wish.name.length > 200
+      || !Number.isInteger(gift.wish.targetPaise) || gift.wish.targetPaise < 1 || gift.wish.targetPaise > 999999999
+      || !Number.isInteger(gift.paise) || gift.paise < 1 || gift.paise > 999999999
+      || typeof gift.name !== "string" || gift.name.length > 100
+      || !Object.prototype.hasOwnProperty.call(thankYous, gift.language)) return null;
+    return attempt as GiftAttempt;
+  } catch {
+    return null;
+  }
+}
+
 export function parseAmount(input: string): number | null {
   const value = input.trim();
   if (!/^\d{1,7}(?:\.\d{1,2})?$/.test(value)) return null;

@@ -1,10 +1,9 @@
 "use client";
 
 import { useEffect, useRef, useState, type FormEvent } from "react";
-import { formatAmount, parseAmount, thankYous, type PublicWedding, type PublicWish, type ThankYouLanguage } from "./guest-model";
+import { formatAmount, parseAmount, readGiftAttempt, thankYous, type Gift, type GiftAttempt, type PublicWedding, type PublicWish, type ThankYouLanguage } from "./guest-model";
 import styles from "./guest.module.css";
 
-type Gift = { wish: PublicWish; paise: number; name: string; language: ThankYouLanguage };
 type Stage = "wishlist" | "review" | "thanks";
 
 export default function GuestEnvelope({ wedding, linkToken }: { wedding: PublicWedding; linkToken?: string }) {
@@ -23,6 +22,34 @@ export default function GuestEnvelope({ wedding, linkToken }: { wedding: PublicW
   const submissionKey = useRef<string | null>(null);
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState("");
+  const [restoredFor, setRestoredFor] = useState<string | null>(null);
+  const storageKey = linkToken ? `shagun.gift-attempt.v1:${linkToken.toLowerCase()}` : null;
+
+  useEffect(() => {
+    if (!storageKey) return;
+    try {
+      const saved = readGiftAttempt(sessionStorage.getItem(storageKey));
+      if (saved) {
+        submissionKey.current = saved.key;
+        setGift(saved.gift);
+        nextFocus.current = "title";
+        setStage(saved.phase === "confirmed" ? "thanks" : "review");
+        if (saved.phase === "pending") setSaveError("Confirm this earlier gift before starting a new one. Retrying won’t count it twice.");
+      }
+    } catch { /* In-memory retry remains available if browser storage is blocked. */ }
+    setRestoredFor(storageKey);
+  }, [storageKey]);
+
+  function remember(attempt: GiftAttempt): boolean {
+    if (!storageKey) return false;
+    try { sessionStorage.setItem(storageKey, JSON.stringify(attempt)); return true; }
+    catch { return false; }
+  }
+
+  function clearAttempt() {
+    submissionKey.current = null;
+    try { if (storageKey) sessionStorage.removeItem(storageKey); } catch { /* Storage may be blocked. */ }
+  }
 
   useEffect(() => {
     if (nextFocus.current === "title") heading.current?.focus();
@@ -32,7 +59,7 @@ export default function GuestEnvelope({ wedding, linkToken }: { wedding: PublicW
 
   function review(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (!wish) return;
+    if (!wish || (storageKey && restoredFor !== storageKey)) return;
     const paise = parseAmount(amount);
     if (paise === null) {
       setError("Enter a positive amount in rupees with up to two decimal places.");
@@ -50,12 +77,14 @@ export default function GuestEnvelope({ wedding, linkToken }: { wedding: PublicW
     submitted.current = true;
     setSaveError("");
     setSaving(true);
+    let canResumeAfterRefresh = false;
     try {
       if (linkToken) {
         const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
         const key = process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY;
         if (!url || !key?.startsWith("sb_publishable_")) throw new Error("Demo storage unavailable");
         submissionKey.current ??= crypto.randomUUID();
+        canResumeAfterRefresh = remember({ key: submissionKey.current, gift, phase: "pending" });
         const result = await fetch(new URL("/rest/v1/rpc/record_demo_gift", url), {
           method: "POST",
           headers: { apikey: key, "Content-Type": "application/json" },
@@ -65,16 +94,24 @@ export default function GuestEnvelope({ wedding, linkToken }: { wedding: PublicW
           }),
           signal: AbortSignal.timeout(8000),
         });
+        if (result.status === 429) {
+          setSaveError("This wishlist is receiving a lot of demo gifts. Wait a bit, then retry this same gift.");
+          return;
+        }
         if (!result.ok) throw new Error("Demo storage failed");
         if (await result.json() !== true) {
+          clearAttempt();
           setSaveError("This wish or wedding link is no longer available. Reopen the link to check the latest wishlist.");
           return;
         }
+        remember({ key: submissionKey.current, gift, phase: "confirmed" });
       }
       nextFocus.current = "title";
       setStage("thanks");
     } catch {
-      setSaveError("Couldn’t confirm that your demo gift was saved. Try again; it won’t be counted twice.");
+      setSaveError(canResumeAfterRefresh
+        ? "Couldn’t confirm that your demo gift was saved. Try again in this tab; it won’t be counted twice."
+        : "Couldn’t confirm that your demo gift was saved. Retry here without closing or reloading this page.");
     } finally {
       submitted.current = false;
       setSaving(false);
@@ -82,7 +119,7 @@ export default function GuestEnvelope({ wedding, linkToken }: { wedding: PublicW
   }
 
   function startOver() {
-    submissionKey.current = null;
+    clearAttempt();
     setSaveError("");
     setGift(null);
     setWish(wedding.wishes[0]);
@@ -130,7 +167,7 @@ export default function GuestEnvelope({ wedding, linkToken }: { wedding: PublicW
                 <select id="guest-language" value={language} onChange={e => setLanguage(e.target.value as ThankYouLanguage)}>
                   <option value="en">English</option><option value="kn">Kannada</option><option value="gu">Gujarati</option>
                 </select>
-                <button type="submit" className={`primary w-full ${styles.action}`}>Review contribution</button>
+                <button type="submit" disabled={!!storageKey && restoredFor !== storageKey} className={`primary w-full ${styles.action}`}>Review contribution</button>
               </section>
             </form>
           </>
