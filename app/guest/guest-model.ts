@@ -35,6 +35,22 @@ export const thankYous = {
 
 export type ThankYouLanguage = keyof typeof thankYous;
 
+export type GiftDraft = { wishId: string; amount: string; name: string; language: ThankYouLanguage };
+
+export function readGiftDraft(raw: string | null): GiftDraft | null {
+  if (!raw) return null;
+  try {
+    const draft: Partial<GiftDraft> | null = JSON.parse(raw);
+    if (!draft || typeof draft.wishId !== "string" || !/^[A-Za-z0-9_-]{1,100}$/.test(draft.wishId)
+      || typeof draft.amount !== "string" || draft.amount.length > 10
+      || typeof draft.name !== "string" || draft.name.length > 100
+      || typeof draft.language !== "string" || !Object.prototype.hasOwnProperty.call(thankYous, draft.language)) return null;
+    return { wishId: draft.wishId, amount: draft.amount, name: draft.name, language: draft.language };
+  } catch {
+    return null;
+  }
+}
+
 export type Gift = { wish: PublicWish; paise: number; name: string; language: ThankYouLanguage };
 export type GiftAttempt = { key: string; gift: Gift; phase: "pending" | "confirmed" };
 
