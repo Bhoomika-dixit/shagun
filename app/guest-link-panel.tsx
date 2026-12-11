@@ -78,7 +78,7 @@ export default function GuestLinkPanel({ client, hostId, compact, onOpen, couple
       const result = await client.rpc(publish ? "publish_guest_wishlist" : "disable_guest_wishlist");
       if (result.error) {
         if (result.error.code === "22023") {
-          setError("Save your wedding setup with at least one wishlist item, then publish again.");
+          setError("Review and save your wedding setup, then publish again.");
           return;
         }
         throw result.error;
