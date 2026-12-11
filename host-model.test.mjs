@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { demoDraft, emptyDraft, toDraft, validateDraft } from "./app/host-model.ts";
+import { demoDraft, emptyDraft, readHostSetup, toDraft, validateDraft } from "./app/host-model.ts";
 
 test("names are required; payment and language may be left blank", () => {
   assert.equal(validateDraft(emptyDraft).field, "couple");
@@ -22,4 +22,20 @@ test("unusable wishlist amounts and UPI IDs are rejected", () => {
     assert.equal(validateDraft({ ...demoDraft, wishes: [{ id: "w", name: "Trip", target }] }).field, "target-w");
   }
   assert.equal(validateDraft({ ...demoDraft, upi: "just-a-name" }).field, "upi");
+});
+
+test("recovers usable fields from an older malformed setup", () => {
+  const saved = validateDraft(demoDraft).data;
+  assert.deepEqual(readHostSetup(saved), { draft: demoDraft, needsRepair: false });
+  const recovered = readHostSetup({
+    ...saved,
+    guests: [null, { id: "other", name: "  Another guest  ", language: "unknown" }, ...saved.guests],
+    wishes: [null, ...saved.wishes, { ...saved.wishes[0], name: "Duplicate" }],
+  });
+  assert.equal(recovered.needsRepair, true);
+  assert.deepEqual(recovered.draft.wishes, demoDraft.wishes);
+  assert.deepEqual(recovered.draft.guests, [
+    { id: "other", name: "Another guest", language: "" },
+    ...demoDraft.guests,
+  ]);
 });
