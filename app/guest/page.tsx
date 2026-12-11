@@ -37,7 +37,7 @@ export default async function GuestPage({ searchParams }: { searchParams: Promis
     });
     if (!response.ok) return <LinkMessage unavailable />;
     const data: unknown = await response.json();
-    if (data === null) return <LinkMessage />;
+    if (data === null) return <GuestEnvelope key={w} wedding={null} linkToken={w} inactive={<LinkMessage />} />;
     const wedding = toPublicWedding(data);
     return wedding ? <GuestEnvelope key={w} wedding={wedding} linkToken={w} /> : <LinkMessage unavailable />;
   } catch {

@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { defaultThankYouLanguage, formatAmount, parseAmount, readGiftAttempt, readGiftDraft, readGuestNameMatch, thankYous, type Gift, type GiftAttempt, type GiftDraft, type GuestNameMatch, type PublicWedding } from "./guest-model";
 import styles from "./guest.module.css";
 
@@ -9,13 +9,18 @@ type NameCheck =
   | { status: "found" | "selected"; guest: GuestNameMatch }
   | { status: "not-found" | "unavailable" | "typed" };
 
-export default function GuestEnvelope({ wedding, linkToken }: { wedding: PublicWedding; linkToken?: string }) {
+const emptyWishes: PublicWedding["wishes"] = [];
+
+export default function GuestEnvelope({ wedding, linkToken, inactive }: {
+  wedding: PublicWedding | null; linkToken?: string; inactive?: ReactNode;
+}) {
+  const wishes = wedding?.wishes ?? emptyWishes;
   const sample = !linkToken;
   const [stage, setStage] = useState<Stage>("wishlist");
   const [draft, setDraft] = useState<GiftDraft>(() => ({
-    wishId: wedding.wishes[0]?.id ?? "", amount: "", name: "",
+    wishId: wishes[0]?.id ?? "", amount: "", name: "",
   }));
-  const wish = wedding.wishes.find(item => item.id === draft.wishId) ?? wedding.wishes[0];
+  const wish = wishes.find(item => item.id === draft.wishId) ?? wishes[0];
   const { amount, name } = draft;
   const [nameCheck, setNameCheck] = useState<NameCheck | null>(null);
   const [checkingName, setCheckingName] = useState(false);
@@ -29,6 +34,7 @@ export default function GuestEnvelope({ wedding, linkToken }: { wedding: PublicW
   const submitted = useRef(false);
   const submissionKey = useRef<string | null>(null);
   const [saving, setSaving] = useState(false);
+  const [rejected, setRejected] = useState(false);
   const [saveError, setSaveError] = useState("");
   const [restoredFor, setRestoredFor] = useState<string | null>(null);
   const storageKey = linkToken ? `shagun.gift-attempt.v1:${linkToken.toLowerCase()}` : null;
@@ -44,19 +50,19 @@ export default function GuestEnvelope({ wedding, linkToken }: { wedding: PublicW
         setStage(saved.phase === "confirmed" ? "thanks" : "retry");
         if (saved.phase === "pending") setSaveError("Confirm this earlier gift before starting a new one. Retrying won’t count it twice.");
         else sessionStorage.removeItem(draftKey);
-      } else {
+      } else if (wishes.length) {
         const previous = readGiftDraft(sessionStorage.getItem(draftKey));
         if (previous) {
-          const available = wedding.wishes.some(item => item.id === previous.wishId);
+          const available = wishes.some(item => item.id === previous.wishId);
           // Never silently carry an amount over to a different wish.
-          setDraft(available ? previous : { ...previous, wishId: wedding.wishes[0]?.id ?? "", amount: "" });
+          setDraft(available ? previous : { ...previous, wishId: wishes[0]?.id ?? "", amount: "" });
           if (available && (previous.open ?? !!(previous.amount || previous.name))) setStage("envelope");
           if (!available) setError("That wish is no longer available. Choose another and enter a new amount.");
         }
       }
     } catch { /* The form and in-memory retry still work if storage is blocked. */ }
     setRestoredFor(draftKey);
-  }, [draftKey, storageKey, wedding.wishes]);
+  }, [draftKey, storageKey, wishes]);
 
   function updateDraft(change: Partial<GiftDraft>) {
     const next = { ...draft, ...change };
@@ -184,6 +190,7 @@ export default function GuestEnvelope({ wedding, linkToken }: { wedding: PublicW
   async function simulate(gift: Gift) {
     if (submitted.current) return;
     setGift(gift);
+    setRejected(false);
     const retry = () => {
       nextFocus.current = "title";
       setStage("retry");
@@ -214,12 +221,15 @@ export default function GuestEnvelope({ wedding, linkToken }: { wedding: PublicW
           return;
         }
         if (!result.ok) throw new Error("Demo storage failed");
-        if (await result.json() !== true) {
+        const recorded: unknown = await result.json();
+        if (recorded === false) {
           clearAttempt();
+          setRejected(true);
           setSaveError("This wish or wedding link is no longer available. Reopen the link to check the latest wishlist.");
           retry();
           return;
         }
+        if (recorded !== true) throw new Error("Invalid gift response");
         remember({ key: submissionKey.current, gift, phase: "confirmed" });
       }
       clearDraft();
@@ -242,13 +252,14 @@ export default function GuestEnvelope({ wedding, linkToken }: { wedding: PublicW
     setGift(null);
     clearDraft();
     setNameCheck(null);
-    setDraft({ wishId: wedding.wishes[0]?.id ?? "", amount: "", name: "" });
+    setDraft({ wishId: wishes[0]?.id ?? "", amount: "", name: "" });
     setError("");
     nextFocus.current = "title";
     setStage("wishlist");
   }
 
-  if (!wish) return <main className="shell"><h1>No wishes yet</h1><p>Check back with the couple later.</p></main>;
+  if (!wish && !gift && inactive) return inactive;
+  if (!wish && !gift) return <main className="shell"><h1>No wishes yet</h1><p>Check back with the couple later.</p></main>;
   const value = parseAmount(amount);
 
   return (
@@ -263,14 +274,14 @@ export default function GuestEnvelope({ wedding, linkToken }: { wedding: PublicW
           <div className="wedding-banner">
             <span className="banner-star" aria-hidden="true">✦</span>
             <p className="eyebrow">With love from</p>
-            <h1 ref={heading} tabIndex={-1}>{wedding.couple}</h1>
+            <h1 ref={heading} tabIndex={-1}>{wedding?.couple}</h1>
             <p className="sub">Having you there is the best gift.<br />If you’d like, send a little shagun.</p>
           </div>
           <section aria-labelledby="wishes">
             <h2 id="wishes">Our wishlist</h2>
             <p className="hint">Pick a wish. Give whatever feels right.</p>
             {error && <p role="status" className="error">{error}</p>}
-            <ul className={styles.wishes}>{wedding.wishes.map((item, index) => (
+            <ul className={styles.wishes}>{wishes.map((item, index) => (
               <li key={item.id}><button type="button" className="studio-row" disabled={restoredFor !== draftKey} onClick={() => openWish(item.id)}>
                 <span aria-hidden="true" className="studio-icon">{["✧", "✦", "⌂"][index % 3]}</span>
                 <span><strong>{item.name}</strong><small>{item.note || `Gift goal: ${formatAmount(item.targetPaise)}`}</small>
@@ -284,7 +295,7 @@ export default function GuestEnvelope({ wedding, linkToken }: { wedding: PublicW
         </> : stage === "envelope" ? (
           <form onSubmit={send} noValidate>
             <div className={styles.heading}><p className="eyebrow">Your envelope</p><h1 ref={heading} tabIndex={-1}>Send a little shagun</h1></div>
-            <div className={styles.recipient}><span className="studio-icon" aria-hidden="true">✧</span><span><strong>{wish.name}</strong><small>For {wedding.couple}</small></span></div>
+            <div className={styles.recipient}><span className="studio-icon" aria-hidden="true">✧</span><span><strong>{wish?.name}</strong><small>For {wedding?.couple}</small></span></div>
             <label htmlFor="guest-amount">Your amount (₹)</label>
             <input ref={amountInput} id="guest-amount" disabled={checkingName || saving} inputMode="decimal" placeholder="501" value={amount} maxLength={10} aria-invalid={!!error} aria-describedby={error ? "amount-error" : "amount-hint"} onChange={e => { updateDraft({ amount: e.target.value }); setError(""); }} />
             <div className={styles.presets} aria-label="Suggested amounts">
@@ -330,11 +341,13 @@ export default function GuestEnvelope({ wedding, linkToken }: { wedding: PublicW
             </div>
             {stage === "retry" ? <>
               {saveError && <p className="error" role="alert">{saveError}</p>}
-              <button type="button" className="primary w-full" onClick={() => { void simulate(gift); }} disabled={saving}>{saving ? "Checking demo gift…" : "Retry demo gift"}</button>
-              {!submissionKey.current && <button type="button" className="quiet w-full" onClick={() => { setSaveError(""); nextFocus.current = "title"; setStage("envelope"); }}>Edit details</button>}
+              {!rejected && <button type="button" className="primary w-full" onClick={() => { void simulate(gift); }} disabled={saving}>{saving ? "Checking demo gift…" : "Retry demo gift"}</button>}
+              {rejected && (wish
+                ? <button type="button" className="quiet w-full" onClick={() => { setSaveError(""); nextFocus.current = "title"; setStage("envelope"); }}>Edit details</button>
+                : <button type="button" className="quiet w-full" onClick={startOver}>Close</button>)}
             </> : <>
               <p className="hint">No money was transferred.</p>
-              <button type="button" className="secondary w-full" onClick={startOver}>Back to wishlist</button>
+              <button type="button" className="secondary w-full" onClick={startOver}>{wish ? "Back to wishlist" : "Close"}</button>
             </>}
           </section>
         )}
