@@ -111,7 +111,7 @@ export default function GuestLinkPanel({ client, hostId }: { client: SupabaseCli
     <section className="sheet" aria-labelledby="guest-link-heading">
       <p className="eyebrow">05 · Invite your guests</p>
       <h2 id="guest-link-heading">Guest link</h2>
-      <p className="hint">Your host account has one guest link. The link and QR stay the same when you republish. Anyone with the link can see the couple’s names and wishlist. Guest names and your UPI ID stay private.</p>
+      <p className="hint">Your host account has one guest link. The link and QR stay the same when you republish. Anyone with the link can see the couple’s names and wishlist and check an exact guest name. The full guest list, gift ledger, and your UPI ID aren’t shared.</p>
       <p className="hint">Save your changes, then publish them for guests. Publishing an empty wishlist turns the guest link off.</p>
       {loaded && <>
         {link?.published && !shareUrl && <p role="alert" className="error">The public Shagun address isn’t configured, so links and QR downloads are unavailable.</p>}
