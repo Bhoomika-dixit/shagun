@@ -2,16 +2,16 @@
 -- A published invitation allows an exact-name check, not guest roster browsing.
 begin;
 
-create schema if not exists shagun_private;
-revoke all on schema shagun_private from public, anon, authenticated;
+create schema if not exists shagun_guest_private;
+revoke all on schema shagun_guest_private from public, anon, authenticated;
 
-create table if not exists shagun_private.guest_name_limits (
+create table if not exists shagun_guest_private.guest_name_limits (
   wedding_id uuid primary key references public.weddings(id) on delete cascade,
   window_start timestamptz not null,
   checks integer not null
 );
-alter table shagun_private.guest_name_limits enable row level security;
-revoke all on shagun_private.guest_name_limits from public, anon, authenticated;
+alter table shagun_guest_private.guest_name_limits enable row level security;
+revoke all on shagun_guest_private.guest_name_limits from public, anon, authenticated;
 
 create or replace function public.match_guest_name(link_token uuid, typed_name text)
 returns jsonb
@@ -38,7 +38,7 @@ begin
   if jsonb_array_length(roster) = 0 then return null; end if;
 
   -- One bounded counter row per wedding; never store lookup names.
-  insert into shagun_private.guest_name_limits as limits (wedding_id, window_start, checks)
+  insert into shagun_guest_private.guest_name_limits as limits (wedding_id, window_start, checks)
     values (wedding_key, lookup_time, 1)
     on conflict (wedding_id) do update set
       window_start = greatest(limits.window_start, excluded.window_start),
