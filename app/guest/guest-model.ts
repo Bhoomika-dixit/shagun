@@ -29,13 +29,28 @@ export const publicDemo = {
 
 export const thankYous = {
   en: "Thank you for celebrating with us!",
+  hi: "हमारे साथ जश्न मनाने के लिए धन्यवाद!",
   kn: "ನಮ್ಮ ಜೊತೆ ಸಂಭ್ರಮಿಸಿದ್ದಕ್ಕೆ ಧನ್ಯವಾದಗಳು!",
   gu: "અમારી સાથે ઉજવણી કરવા બદલ આભાર!",
 } as const;
 
 export type ThankYouLanguage = keyof typeof thankYous;
 
-export type GiftDraft = { wishId: string; amount: string; name: string; language: ThankYouLanguage };
+export const defaultThankYouLanguage: ThankYouLanguage = "en";
+export type GuestNameMatch = { name: string; language: ThankYouLanguage };
+
+export function readGuestNameMatch(data: unknown): GuestNameMatch | null {
+  if (!data || typeof data !== "object" || !("name" in data) || !("language" in data)
+    || typeof data.name !== "string" || !data.name.trim() || data.name.length > 100
+    || typeof data.language !== "string" || !Object.hasOwn(thankYous, data.language)) return null;
+  return { name: data.name, language: data.language as ThankYouLanguage };
+}
+
+export function thankYouLines(language: ThankYouLanguage): readonly ThankYouLanguage[] {
+  return language === defaultThankYouLanguage ? ["en"] : [language, "en"];
+}
+
+export type GiftDraft = { wishId: string; amount: string; name: string };
 
 export function readGiftDraft(raw: string | null): GiftDraft | null {
   if (!raw) return null;
@@ -43,9 +58,8 @@ export function readGiftDraft(raw: string | null): GiftDraft | null {
     const draft: Partial<GiftDraft> | null = JSON.parse(raw);
     if (!draft || typeof draft.wishId !== "string" || !/^[A-Za-z0-9_-]{1,100}$/.test(draft.wishId)
       || typeof draft.amount !== "string" || draft.amount.length > 10
-      || typeof draft.name !== "string" || draft.name.length > 100
-      || typeof draft.language !== "string" || !Object.prototype.hasOwnProperty.call(thankYous, draft.language)) return null;
-    return { wishId: draft.wishId, amount: draft.amount, name: draft.name, language: draft.language };
+      || typeof draft.name !== "string" || draft.name.length > 100) return null;
+    return { wishId: draft.wishId, amount: draft.amount, name: draft.name };
   } catch {
     return null;
   }
