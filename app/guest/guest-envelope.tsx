@@ -1,19 +1,26 @@
 "use client";
 
 import { useEffect, useRef, useState, type FormEvent } from "react";
-import { formatAmount, parseAmount, readGiftAttempt, readGiftDraft, thankYous, type Gift, type GiftAttempt, type GiftDraft, type PublicWedding, type ThankYouLanguage } from "./guest-model";
+import { defaultThankYouLanguage, formatAmount, parseAmount, readGiftAttempt, readGiftDraft, readGuestNameMatch, thankYouLines, thankYous, type Gift, type GiftAttempt, type GiftDraft, type GuestNameMatch, type PublicWedding } from "./guest-model";
 import styles from "./guest.module.css";
 
 type Stage = "wishlist" | "review" | "thanks";
+type NameCheck =
+  | { status: "found" | "selected"; guest: GuestNameMatch }
+  | { status: "not-found" | "unavailable" | "typed" };
 
 export default function GuestEnvelope({ wedding, linkToken }: { wedding: PublicWedding; linkToken?: string }) {
   const sample = !linkToken;
   const [stage, setStage] = useState<Stage>("wishlist");
   const [draft, setDraft] = useState<GiftDraft>(() => ({
-    wishId: wedding.wishes[0]?.id ?? "", amount: "", name: "", language: "en",
+    wishId: wedding.wishes[0]?.id ?? "", amount: "", name: "",
   }));
   const wish = wedding.wishes.find(item => item.id === draft.wishId) ?? wedding.wishes[0];
-  const { amount, name, language } = draft;
+  const { amount, name } = draft;
+  const [nameCheck, setNameCheck] = useState<NameCheck | null>(null);
+  const [checkingName, setCheckingName] = useState(false);
+  const nameRequest = useRef<AbortController | null>(null);
+  const matchButton = useRef<HTMLButtonElement>(null);
   const [error, setError] = useState("");
   const [gift, setGift] = useState<Gift | null>(null);
   const nextFocus = useRef<"title" | "amount" | null>(null);
@@ -78,9 +85,62 @@ export default function GuestEnvelope({ wedding, linkToken }: { wedding: PublicW
     nextFocus.current = null;
   }, [stage]);
 
-  function review(event: FormEvent<HTMLFormElement>) {
+  useEffect(() => () => nameRequest.current?.abort(), []);
+
+  function editName(value: string) {
+    nameRequest.current?.abort();
+    nameRequest.current = null;
+    setCheckingName(false);
+    setNameCheck(null);
+    updateDraft({ name: value });
+  }
+
+  async function checkName(): Promise<NameCheck | null> {
+    if (!name.trim() || nameRequest.current) return null;
+    const request = new AbortController();
+    nameRequest.current = request;
+    setCheckingName(true);
+    let outcome: NameCheck;
+    try {
+      let match: GuestNameMatch | null;
+      if (linkToken) {
+        const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
+        const key = process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY;
+        if (!url || !key?.startsWith("sb_publishable_")) throw new Error("Name check unavailable");
+        const response = await fetch(new URL("/rest/v1/rpc/match_guest_name", url), {
+          method: "POST",
+          headers: { apikey: key, "Content-Type": "application/json" },
+          body: JSON.stringify({ link_token: linkToken, typed_name: name.trim() }),
+          signal: AbortSignal.any([request.signal, AbortSignal.timeout(5000)]),
+          cache: "no-store",
+        });
+        if (!response.ok) throw new Error("Name check unavailable");
+        const data: unknown = await response.json();
+        match = readGuestNameMatch(data);
+        if (data !== null && !match) throw new Error("Invalid name check response");
+      } else {
+        match = name.trim().replace(/\s+/g, " ").toLowerCase() === "maya auntie"
+          ? { name: "Maya Auntie", language: "kn" }
+          : null;
+      }
+      outcome = match ? { status: "found", guest: match } : { status: "not-found" };
+    } catch {
+      outcome = { status: "unavailable" };
+    }
+    if (nameRequest.current !== request || request.signal.aborted) return null;
+    nameRequest.current = null;
+    setCheckingName(false);
+    setNameCheck(outcome);
+    return outcome;
+  }
+
+  useEffect(() => {
+    if (nameCheck?.status === "found") matchButton.current?.focus();
+  }, [nameCheck]);
+
+  async function review(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (!wish || restoredFor !== draftKey) return;
+    if (!wish || restoredFor !== draftKey || checkingName || nameRequest.current) return;
     const paise = parseAmount(amount);
     if (paise === null) {
       setError("Enter a positive amount in rupees with up to two decimal places.");
@@ -88,7 +148,22 @@ export default function GuestEnvelope({ wedding, linkToken }: { wedding: PublicW
       return;
     }
     setError("");
-    setGift({ wish, paise, name: name.trim().slice(0, 100), language });
+    let checked = nameCheck;
+    if (name.trim() && !checked) {
+      checked = await checkName();
+      if (!checked) return;
+    }
+    if (checked?.status === "found") {
+      matchButton.current?.focus();
+      return;
+    }
+    if (checked?.status === "unavailable") return;
+    const matched = checked?.status === "selected" ? checked.guest : null;
+    setGift({
+      wish, paise,
+      name: matched?.name ?? name.trim().slice(0, 100),
+      language: matched?.language ?? defaultThankYouLanguage,
+    });
     nextFocus.current = "title";
     setStage("review");
   }
@@ -145,7 +220,8 @@ export default function GuestEnvelope({ wedding, linkToken }: { wedding: PublicW
     setSaveError("");
     setGift(null);
     clearDraft();
-    setDraft({ wishId: wedding.wishes[0]?.id ?? "", amount: "", name: "", language: "en" });
+    setNameCheck(null);
+    setDraft({ wishId: wedding.wishes[0]?.id ?? "", amount: "", name: "" });
     setError("");
     nextFocus.current = "title";
     setStage("wishlist");
@@ -165,7 +241,7 @@ export default function GuestEnvelope({ wedding, linkToken }: { wedding: PublicW
               <p className="sub">The best gift is having you with us. If you’d like to send a little shagun, here are a few things we’re dreaming about.</p>
             </div>
             <form onSubmit={review} noValidate>
-              <fieldset className={styles.wishes}>
+              <fieldset className={styles.wishes} disabled={checkingName}>
                 <legend><h2>Our wishlist</h2></legend>
                 {wedding.wishes.map(item => (
                   <label key={item.id} className={styles.wish}>
@@ -179,15 +255,27 @@ export default function GuestEnvelope({ wedding, linkToken }: { wedding: PublicW
                 <h2 id="gift-details">Send a little shagun</h2>
                 <p className="hint">Contributions here are simulated. No money moves.</p>
                 <label htmlFor="guest-amount">Your amount (₹)</label>
-                <input ref={amountInput} id="guest-amount" inputMode="decimal" placeholder="501" value={amount} maxLength={10} aria-invalid={!!error} aria-describedby={error ? "amount-error" : "amount-hint"} onChange={e => { updateDraft({ amount: e.target.value }); setError(""); }} />
+                <input ref={amountInput} id="guest-amount" disabled={checkingName} inputMode="decimal" placeholder="501" value={amount} maxLength={10} aria-invalid={!!error} aria-describedby={error ? "amount-error" : "amount-hint"} onChange={e => { updateDraft({ amount: e.target.value }); setError(""); }} />
                 {error ? <p id="amount-error" className="error" role="alert">{error}</p> : <p id="amount-hint" className="hint">Any positive amount is welcome. The gift goal isn’t a minimum.</p>}
                 <label htmlFor="guest-name">Your name (optional)</label>
-                <input id="guest-name" placeholder="Leave blank to stay anonymous" value={name} maxLength={100} onChange={e => updateDraft({ name: e.target.value })} />
-                <label htmlFor="guest-language">Thank-you language</label>
-                <select id="guest-language" value={language} onChange={e => updateDraft({ language: e.target.value as ThankYouLanguage })}>
-                  <option value="en">English</option><option value="kn">Kannada</option><option value="gu">Gujarati</option>
-                </select>
-                <button type="submit" disabled={restoredFor !== draftKey} className={`primary w-full ${styles.action}`}>Review contribution</button>
+                <input id="guest-name" placeholder="Leave blank to stay anonymous" value={name} maxLength={100} autoComplete="name" aria-describedby="guest-name-hint" onChange={e => editName(e.target.value)} />
+                <p id="guest-name-hint" className="hint">If your name isn’t on the guest list, you can still use the name you typed.</p>
+                <div aria-live="polite">
+                  {checkingName && <p className="hint">Checking the guest list…</p>}
+                  {nameCheck?.status === "found" && (
+                    <button ref={matchButton} type="button" className="secondary w-full" onClick={() => setNameCheck({ ...nameCheck, status: "selected" })}>Select {nameCheck.guest.name}</button>
+                  )}
+                  {nameCheck?.status === "selected" && <p className="saved">Name selected: {nameCheck.guest.name}</p>}
+                  {nameCheck?.status === "not-found" && <p className="hint">No exact match. We’ll use the name you typed.</p>}
+                  {nameCheck?.status === "unavailable" && <>
+                    <p className="hint">Couldn’t check the guest list. Try again or use your typed name.</p>
+                    <button type="button" className="secondary w-full" onClick={() => setNameCheck({ status: "typed" })}>Use the name I typed</button>
+                  </>}
+                </div>
+                {name.trim() && (!nameCheck || nameCheck.status === "unavailable") && (
+                  <button type="button" className="quiet" disabled={checkingName || restoredFor !== draftKey} onClick={checkName}>{nameCheck ? "Try again" : "Check guest list"}</button>
+                )}
+                <button type="submit" disabled={checkingName || restoredFor !== draftKey || nameCheck?.status === "unavailable"} className={`primary w-full ${styles.action}`}>Review contribution</button>
               </section>
             </form>
           </>
@@ -195,7 +283,7 @@ export default function GuestEnvelope({ wedding, linkToken }: { wedding: PublicW
           <section className={`sheet ${styles.summary}`} aria-labelledby="guest-step">
             <p className="eyebrow">Sample contribution</p>
             <h1 ref={heading} id="guest-step" tabIndex={-1}>{stage === "review" ? "Review your gift" : "Shagun sent!"}</h1>
-            {stage === "thanks" && <p className="sub" lang={gift.language}>{thankYous[gift.language]}</p>}
+            {stage === "thanks" && thankYouLines(gift.language).map(lang => <p key={lang} className="sub" lang={lang}>{thankYous[lang]}</p>)}
             <dl>
               <div><dt>For</dt><dd>{gift.wish.name}</dd></div>
               <div><dt>Amount</dt><dd>{formatAmount(gift.paise)}</dd></div>

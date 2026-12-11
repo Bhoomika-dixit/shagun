@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { formatAmount, parseAmount, publicDemo, thankYous, isGuestToken, toPublicWedding, readGiftAttempt, readGiftDraft } from "./guest-model.ts";
+import { formatAmount, parseAmount, publicDemo, thankYous, isGuestToken, toPublicWedding, readGiftAttempt, readGiftDraft, readGuestNameMatch, thankYouLines } from "./guest-model.ts";
 import { guestShareUrl } from "../guest-share-url.ts";
 
 test("accepts small and partial gifts and preserves paise", () => {
@@ -19,7 +19,7 @@ test("rejects zero, negatives, exponents, and over-precise amounts", () => {
 test("the sample payload includes no host, payment, or guest-list data", () => {
   assert.deepEqual(Object.keys(publicDemo).sort(), ["couple", "wishes"]);
   for (const item of publicDemo.wishes) assert.ok(item.targetPaise > 0);
-  assert.deepEqual(Object.keys(thankYous), ["en", "kn", "gu"]);
+  assert.deepEqual(Object.keys(thankYous), ["en", "hi", "kn", "gu"]);
 });
 
 test("only a single valid share token can request a wedding", () => {
@@ -59,9 +59,19 @@ test("restores the same pending or confirmed gift after a refresh", () => {
 });
 
 test("restores an unfinished draft without requiring a valid amount or guest name", () => {
-  const draft = { wishId: "japan", amount: "501.", name: "", language: "kn" };
-  assert.deepEqual(readGiftDraft(JSON.stringify({ ...draft, extra: true })), draft);
-  for (const invalid of [null, "{broken", JSON.stringify({ ...draft, language: "xx" }), JSON.stringify({ ...draft, amount: 501 }), JSON.stringify({ ...draft, name: "a".repeat(101) })]) {
+  const draft = { wishId: "japan", amount: "501.", name: "" };
+  assert.deepEqual(readGiftDraft(JSON.stringify({ ...draft, language: "kn", extra: true })), draft);
+  for (const invalid of [null, "{broken", JSON.stringify({ ...draft, amount: 501 }), JSON.stringify({ ...draft, name: "a".repeat(101) })]) {
     assert.equal(readGiftDraft(invalid), null);
   }
+});
+
+test("shows a non-English host language followed by English, or English once", () => {
+  assert.deepEqual(thankYouLines("en"), ["en"]);
+  for (const lang of ["hi", "kn", "gu"]) assert.deepEqual(thankYouLines(lang), [lang, "en"]);
+});
+
+test("validates the server match and accepts only supported languages", () => {
+  assert.deepEqual(readGuestNameMatch({ name: "Maya Auntie", language: "kn", id: "ignored" }), { name: "Maya Auntie", language: "kn" });
+  for (const invalid of [null, [], { name: "", language: "en" }, { name: "Maya Auntie", language: "xx" }]) assert.equal(readGuestNameMatch(invalid), null);
 });
