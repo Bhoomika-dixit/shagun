@@ -207,7 +207,7 @@ export default function HostPage() {
                   <section className="sheet">
                     <p className="eyebrow">02 · Your people</p>
                     <h2>Guest list <span className="count">{draft.guests.length}</span></h2>
-                    <p className="hint">Language is optional. You can use it for a personal thank-you later.</p>
+                    <p className="hint">Guests who pick their name get a thank-you in this language and English. If no language is set, they get English.</p>
                     {draft.guests.map((guest, index) => <div className="entry" key={guest.id}>
                       <div className="entry-top"><span>Guest {index + 1}</span><button aria-label={`Remove guest ${index + 1}`} type="button" className="quiet" onClick={() => edit(d => ({ ...d, guests: d.guests.filter(g => g.id !== guest.id) }))}>Remove</button></div>
                       <div className="fields">

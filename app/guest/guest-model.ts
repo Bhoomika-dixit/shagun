@@ -29,11 +29,62 @@ export const publicDemo = {
 
 export const thankYous = {
   en: "Thank you for celebrating with us!",
+  hi: "हमारे साथ जश्न मनाने के लिए धन्यवाद!",
   kn: "ನಮ್ಮ ಜೊತೆ ಸಂಭ್ರಮಿಸಿದ್ದಕ್ಕೆ ಧನ್ಯವಾದಗಳು!",
   gu: "અમારી સાથે ઉજવણી કરવા બદલ આભાર!",
 } as const;
 
 export type ThankYouLanguage = keyof typeof thankYous;
+
+export const defaultThankYouLanguage: ThankYouLanguage = "en";
+export type GuestNameMatch = { name: string; language: ThankYouLanguage };
+
+export function readGuestNameMatch(data: unknown): GuestNameMatch | null {
+  if (!data || typeof data !== "object" || !("name" in data) || !("language" in data)
+    || typeof data.name !== "string" || !data.name.trim() || data.name.length > 100
+    || typeof data.language !== "string" || !Object.hasOwn(thankYous, data.language)) return null;
+  return { name: data.name, language: data.language as ThankYouLanguage };
+}
+
+export function thankYouLines(language: ThankYouLanguage): readonly ThankYouLanguage[] {
+  return language === defaultThankYouLanguage ? ["en"] : [language, "en"];
+}
+
+export type GiftDraft = { wishId: string; amount: string; name: string };
+
+export function readGiftDraft(raw: string | null): GiftDraft | null {
+  if (!raw) return null;
+  try {
+    const draft: Partial<GiftDraft> | null = JSON.parse(raw);
+    if (!draft || typeof draft.wishId !== "string" || !/^[A-Za-z0-9_-]{1,100}$/.test(draft.wishId)
+      || typeof draft.amount !== "string" || draft.amount.length > 10
+      || typeof draft.name !== "string" || draft.name.length > 100) return null;
+    return { wishId: draft.wishId, amount: draft.amount, name: draft.name };
+  } catch {
+    return null;
+  }
+}
+
+export type Gift = { wish: PublicWish; paise: number; name: string; language: ThankYouLanguage };
+export type GiftAttempt = { key: string; gift: Gift; phase: "pending" | "confirmed" };
+
+export function readGiftAttempt(raw: string | null): GiftAttempt | null {
+  if (!raw) return null;
+  try {
+    const attempt: Partial<GiftAttempt> | null = JSON.parse(raw);
+    if (!attempt || !isGuestToken(attempt.key) || !["pending", "confirmed"].includes(attempt.phase ?? "")) return null;
+    const gift = attempt.gift;
+    if (!gift || !gift.wish || typeof gift.wish.id !== "string" || !/^[A-Za-z0-9_-]{1,100}$/.test(gift.wish.id)
+      || typeof gift.wish.name !== "string" || !gift.wish.name || gift.wish.name.length > 200
+      || !Number.isInteger(gift.wish.targetPaise) || gift.wish.targetPaise < 1 || gift.wish.targetPaise > 999999999
+      || !Number.isInteger(gift.paise) || gift.paise < 1 || gift.paise > 999999999
+      || typeof gift.name !== "string" || gift.name.length > 100
+      || !Object.prototype.hasOwnProperty.call(thankYous, gift.language)) return null;
+    return attempt as GiftAttempt;
+  } catch {
+    return null;
+  }
+}
 
 export function parseAmount(input: string): number | null {
   const value = input.trim();

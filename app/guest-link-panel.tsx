@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import type { SupabaseClient } from "@supabase/supabase-js";
+import { guestShareUrl } from "./guest-share-url";
 
 type LinkStatus = { share_token: string; published: boolean };
 
@@ -82,6 +83,9 @@ export default function GuestLinkPanel({ client, hostId }: { client: SupabaseCli
       if (publish && typeof result.data === "string") {
         setLink({ share_token: result.data, published: true });
         setStatus("Wishlist published. Anyone with the link can see it.");
+      } else if (publish && result.data === null) {
+        setLink(previous => previous ? { ...previous, published: false } : previous);
+        setStatus("No wishes are saved, so the guest link is off.");
       } else if (!publish) {
         setLink(previous => previous ? { ...previous, published: false } : previous);
         setStatus("Guest link turned off.");
@@ -93,7 +97,9 @@ export default function GuestLinkPanel({ client, hostId }: { client: SupabaseCli
     }
   }
 
-  const shareUrl = link?.published && origin ? `${origin}/guest?w=${encodeURIComponent(link.share_token)}` : "";
+  const shareUrl = link?.published
+    ? guestShareUrl(process.env.NEXT_PUBLIC_SHAGUN_PUBLIC_ORIGIN, origin, link.share_token)
+    : "";
   async function copy() {
     try {
       await navigator.clipboard.writeText(shareUrl);
@@ -105,8 +111,10 @@ export default function GuestLinkPanel({ client, hostId }: { client: SupabaseCli
     <section className="sheet" aria-labelledby="guest-link-heading">
       <p className="eyebrow">05 · Invite your guests</p>
       <h2 id="guest-link-heading">Guest link</h2>
-      <p className="hint">Your host account has one guest link. The link and QR stay the same when you republish. Anyone with the link can see the couple’s names and wishlist. Guest names and your UPI ID stay private.</p>
+      <p className="hint">Your host account has one guest link. The link and QR stay the same when you republish. Anyone with the link can see the couple’s names and wishlist and check an exact guest name. The full guest list, gift ledger, and your UPI ID aren’t shared.</p>
+      <p className="hint">Save your changes, then publish them for guests. Publishing an empty wishlist turns the guest link off.</p>
       {loaded && <>
+        {link?.published && !shareUrl && <p role="alert" className="error">The public Shagun address isn’t configured, so links and QR downloads are unavailable.</p>}
         {shareUrl && <>
           <label htmlFor="guest-share-url">Shareable link</label>
           <input id="guest-share-url" readOnly value={shareUrl} onFocus={e => e.target.select()} />
