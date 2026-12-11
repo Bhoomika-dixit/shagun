@@ -5,7 +5,7 @@ import GuestLinkPanel from "./guest-link-panel";
 
 import { createClient, type Session } from "@supabase/supabase-js";
 import { useEffect, useRef, useState, type FormEvent } from "react";
-import { demoDraft, emptyDraft, languages, toDraft, validateDraft, type Guest, type HostDraft, type HostSetup, type Language, type Wish } from "./host-model";
+import { demoDraft, emptyDraft, languages, readHostSetup, validateDraft, type Guest, type HostDraft, type Language, type Wish } from "./host-model";
 
 const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
 const key = process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY;
@@ -36,6 +36,9 @@ export default function HostPage() {
   const [expanded, setExpanded] = useState<string | null>(null);
   const [guestQuery, setGuestQuery] = useState("");
   const [dirty, setDirty] = useState(false);
+  const [revision, setRevision] = useState<string | null>(null);
+  const [conflict, setConflict] = useState(false);
+  const [needsRepair, setNeedsRepair] = useState(false);
   const [setupSaved, setSetupSaved] = useState(false);
   const pendingFocus = useRef<string | null>(null);
   const hostId = session?.user.id;
@@ -61,11 +64,21 @@ export default function HostPage() {
       setDraft(emptyDraft);
       setDirty(false);
       setSetupSaved(false);
+      setRevision(null);
+      setConflict(false);
+      setNeedsRepair(false);
       setView("home");
       try {
-        const { data, error } = await supabase.from("host_setups").select("setup").eq("host_id", hostId).maybeSingle();
+        const { data, error } = await supabase.from("host_setups").select("setup,revision").eq("host_id", hostId).maybeSingle();
         if (error) throw error;
-        if (current && data) { setDraft(toDraft(data.setup as HostSetup)); setSetupSaved(true); }
+        if (current && data) {
+          const loaded = readHostSetup(data.setup);
+          setDraft(loaded.draft);
+          setRevision(data.revision);
+          setDirty(loaded.needsRepair);
+          setNeedsRepair(loaded.needsRepair);
+          setSetupSaved(true);
+        }
       } catch {
         if (current) {
           setLoadFailed(true);
@@ -120,10 +133,11 @@ export default function HostPage() {
     setSaved("");
     try {
       const cached = localStorage.getItem(demoStorage);
-      setDraft(cached ? toDraft(JSON.parse(cached) as HostSetup) : demoDraft);
+      setDraft(cached ? readHostSetup(JSON.parse(cached)).draft : demoDraft);
     } catch { setDraft(demoDraft); }
     setDirty(false);
     setView("home");
+    setNeedsRepair(false);
     setDemo(true);
   }
 
@@ -150,7 +164,7 @@ export default function HostPage() {
 
   async function save(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (busy || (!demo && (checking || loadFailed || loadedHost !== hostId))) return;
+    if (busy || conflict || (!demo && (checking || loadFailed || loadedHost !== hostId))) return;
     setSaved("");
     setError("");
     const result = validateDraft(draft);
@@ -172,10 +186,19 @@ export default function HostPage() {
     try {
       if (demo) localStorage.setItem(demoStorage, JSON.stringify(result.data));
       else if (supabase && hostId) {
-        const { error } = await supabase.from("host_setups").upsert({ host_id: hostId, setup: result.data });
+        const { data, error } = await supabase.rpc("save_host_setup", {
+          new_setup: result.data,
+          expected_revision: revision,
+        });
         if (error) throw error;
+        if (data === null) {
+          setConflict(true);
+          return;
+        }
+        setRevision(data);
       } else throw new Error("Not signed in");
       setDirty(false);
+      setNeedsRepair(false);
       setSetupSaved(true);
       setSaved(demo ? "Sample setup saved in this browser." : "Wedding setup saved.");
     } catch { setError("Couldn’t save your setup. Your edits are still here. Try again."); }
@@ -251,6 +274,11 @@ export default function HostPage() {
         </> : !available ? (
           loadFailed ? <div className="sheet"><p role="alert" className="error">{error}</p><button className="secondary" onClick={() => setRetry(n => n + 1)}>Try again</button></div> : <p role="status">Loading your wedding setup…</p>
         ) : <>
+          {needsRepair && <p role="alert" className="error">Some saved setup fields could not be loaded. Review all setup sections before saving the recovered setup.</p>}
+          {conflict && <div role="alert" className="sheet">
+            <p>Your setup changed in another tab. Your edits are still here. Copy any edits you want to keep before loading the latest setup.</p>
+            <button type="button" className="secondary" onClick={() => setRetry(n => n + 1)}>Discard edits and load latest</button>
+          </div>}
           {view === "home" && <div className="studio-heading">
             <p className="eyebrow">{demo ? "Sample mode" : "Your wedding"}</p>
             <h1 id="studio-title" tabIndex={-1}>{draft.couple.trim() || "Set up your wedding"}</h1>
@@ -258,7 +286,7 @@ export default function HostPage() {
           </div>}
           {!demo && supabase && hostId && (view === "home" || view === "share") && (
             <GuestLinkPanel key={hostId} client={supabase} hostId={hostId} compact={view === "home"} onOpen={() => navigate("share")}
-              couple={draft.couple.trim()} wishes={draft.wishes} dirty={dirty} setupSaved={setupSaved} />
+              couple={draft.couple.trim()} wishes={draft.wishes} dirty={dirty || conflict} setupSaved={setupSaved} />
           )}
           {view === "home" && <>
             <section aria-labelledby="setup-heading">
@@ -286,7 +314,7 @@ export default function HostPage() {
                   <input id="couple" placeholder="Aditi & Rohan" maxLength={100} value={draft.couple} onChange={e => edit(d => ({...d, couple:e.target.value}))} />
                 </section>}
                 {view === "guests" && <>
-                  <p className="hint">Guests who select their name get a thank-you in this language and English. No language set? They’ll see English.</p>
+                  <p className="hint">Guests who select their name get a thank-you in this language and English. Publish the wishlist to apply saved guest-list changes. No language set? They’ll see English.</p>
                   <label htmlFor="guest-search">Find a guest</label>
                   <input id="guest-search" type="search" placeholder="Search the guest list" value={guestQuery} onChange={e => setGuestQuery(e.target.value)} />
                   <button type="button" className="secondary w-full" onClick={addGuest} disabled={draft.guests.length >= 250}>Add a guest</button>
@@ -337,7 +365,7 @@ export default function HostPage() {
               </fieldset>
               {error && <p role="alert" className="error">{error}</p>}
               <p role="status" className={saved ? "saved" : "sr-only"}>{saved}</p>
-              <button type="submit" className="primary w-full studio-save" disabled={busy}>{busy ? "Saving…" : `Save ${view === "wishes" ? "wishlist" : view === "guests" ? "guest list" : view === "upi" ? "UPI details" : "wedding details"}`}</button>
+              <button type="submit" className="primary w-full studio-save" disabled={busy || conflict}>{busy ? "Saving…" : `Save ${view === "wishes" ? "wishlist" : view === "guests" ? "guest list" : view === "upi" ? "UPI details" : "wedding details"}`}</button>
             </form>
           </>}
           {view === "ledger" && !demo && supabase && <><h1 id="studio-title" tabIndex={-1}>Gift ledger</h1><DemoLedgerPanel client={supabase} /></>}
