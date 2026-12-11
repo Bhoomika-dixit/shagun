@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { guestShareUrl } from "./guest-share-url";
+import type { Wish } from "./host-model";
 
 type LinkStatus = { share_token: string; published: boolean };
 
@@ -29,18 +30,20 @@ function InviteQr({ url }: { url: string }) {
     : "Preparing your invite QR code…"}</p>;
 
   return (
-    <div className="mt-4 flex flex-wrap items-center gap-x-4 gap-y-2 rounded-xl border border-[var(--line)] p-3">
-      <img src={png} width={112} height={112} className="shrink-0 rounded border border-[var(--line)] bg-white" alt="QR code for this wedding’s guest link" />
-      <div>
-        <p className="text-sm font-bold">QR for your wedding invite</p>
-        <a className="secondary inline-flex min-h-11 items-center rounded-[.65rem] px-[.9rem] font-bold focus-visible:outline-2 focus-visible:outline-offset-2"
-          href={png} download="shagun-wedding-invite-qr.png">Download QR (PNG)</a>
+    <>
+      <div className="qr-card">
+        <img src={png} width={144} height={144} alt="QR code for this wedding’s guest link" />
+        <p className="hint">Same link and QR after wishlist edits.</p>
       </div>
-    </div>
+      <a className="secondary studio-link w-full" href={png} download="shagun-wedding-invite-qr.png">Download QR (PNG)</a>
+    </>
   );
 }
 
-export default function GuestLinkPanel({ client, hostId }: { client: SupabaseClient; hostId: string }) {
+export default function GuestLinkPanel({ client, hostId, compact, onOpen, couple, wishes, dirty, setupSaved }: {
+  client: SupabaseClient; hostId: string; compact: boolean; onOpen: () => void;
+  couple: string; wishes: Wish[]; dirty: boolean; setupSaved: boolean;
+}) {
   const [link, setLink] = useState<LinkStatus | null>(null);
   const [origin, setOrigin] = useState("");
   const [busy, setBusy] = useState(true);
@@ -67,7 +70,7 @@ export default function GuestLinkPanel({ client, hostId }: { client: SupabaseCli
   }, [client, hostId, retry]);
 
   async function update(publish: boolean) {
-    if (busy || !loaded) return;
+    if (busy || !loaded || (publish && (dirty || !setupSaved))) return;
     setBusy(true);
     setStatus("");
     setError("");
@@ -104,29 +107,45 @@ export default function GuestLinkPanel({ client, hostId }: { client: SupabaseCli
     try {
       await navigator.clipboard.writeText(shareUrl);
       setStatus("Guest link copied.");
-    } catch { setStatus("Select and copy the link from the field above."); }
+    } catch { setStatus("Open Show link to copy the guest address manually."); }
   }
 
+  const label = !loaded ? (busy ? "Checking your invite…" : "Invite status unavailable")
+    : link?.published ? "Invite is live" : link ? "Invite is paused" : "Invite not published";
+  if (compact) return (
+    <section className="publish-card" aria-label="Guest invite status">
+      <strong><span className="invite-dot" aria-hidden="true" />{label}</strong>
+      <p className="hint">{dirty ? "Save your edits before publishing." : wishes.length ? "Preview what your guests will see." : "Add a wish to get your invitation ready."}</p>
+      <button type="button" className="primary w-full" onClick={onOpen}>{link?.published ? "Share invite" : "Preview & share"}</button>
+    </section>
+  );
   return (
-    <section className="sheet" aria-labelledby="guest-link-heading">
-      <p className="eyebrow">05 · Invite your guests</p>
-      <h2 id="guest-link-heading">Guest link</h2>
-      <p className="hint">Your host account has one guest link. The link and QR stay the same when you republish. Anyone with the link can see the couple’s names and wishlist and check an exact guest name. The full guest list, gift ledger, and your UPI ID aren’t shared.</p>
-      <p className="hint">Save your changes, then publish them for guests. Publishing an empty wishlist turns the guest link off.</p>
+    <section aria-labelledby="studio-title">
+      <div className="studio-heading"><p className="eyebrow">Share your invite</p><h1 id="studio-title" tabIndex={-1}>{link?.published ? "Your invite is live" : "Preview & share"}</h1></div>
+      <p className="sub">Guests see your wishlist and can check one exact name. The full guest list, ledger, and UPI details aren’t shared.</p>
       {loaded && <>
-        {link?.published && !shareUrl && <p role="alert" className="error">The public Shagun address isn’t configured, so links and QR downloads are unavailable.</p>}
+        {link?.published && !shareUrl && <p role="alert" className="error">The public Shagun address isn’t configured, so link and QR downloads are unavailable.</p>}
         {shareUrl && <>
-          <label htmlFor="guest-share-url">Shareable link</label>
-          <input id="guest-share-url" readOnly value={shareUrl} onFocus={e => e.target.select()} />
-          <button type="button" className="secondary" onClick={copy} disabled={busy}>Copy link</button>
+          <button type="button" className="primary w-full" onClick={copy} disabled={busy}>Copy guest link</button>
           <InviteQr key={shareUrl} url={shareUrl} />
+          <a href={shareUrl} className="quiet studio-link w-full" target="_blank" rel="noreferrer">Preview guest page</a>
+          <details className="studio-details"><summary className="studio-row"><strong>Show link</strong></summary>
+            <div className="studio-fields"><label htmlFor="guest-share-url">Shareable link</label><input id="guest-share-url" readOnly value={shareUrl} onFocus={e => e.target.select()} /></div>
+          </details>
         </>}
-        {link && !link.published && <p className="hint">Your link and any printed QR are off. Publishing again reactivates the same link and QR.</p>}
-        <div className="flex flex-wrap gap-2">
-          <button type="button" className="secondary" onClick={() => update(true)} disabled={busy}>
-            {link?.published ? "Republish saved wishlist" : "Publish saved wishlist"}
+        <section className="sheet studio-share-preview" aria-label="Private wishlist preview">
+          <p className="eyebrow">Private preview{dirty ? " · Unsaved changes" : ""}</p>
+          <h2>{couple || "Couple’s names"}</h2>
+          {wishes.some(w=>w.name.trim()) ? <ul>{wishes.filter(w=>w.name.trim()).map(w => <li key={w.id}>{w.name}</li>)}</ul> : <p className="hint">Add a wish and save to publish your invitation.</p>}
+        </section>
+        {link && !link.published && <p className="hint">Publishing reactivates the same link and QR.</p>}
+        {dirty || !setupSaved ? <p className="hint">Save your wedding setup before publishing.</p> : null}
+        <div className="studio-rows">
+          <button type="button" className={`w-full ${link?.published ? "secondary" : "primary"}`} onClick={() => update(true)}
+            disabled={busy || dirty || !setupSaved || (!link && !wishes.length)}>
+            {link?.published ? (wishes.length ? "Publish wishlist changes" : "Publish empty wishlist and pause link") : "Publish guest link"}
           </button>
-          {link?.published && <button type="button" className="quiet" onClick={() => update(false)} disabled={busy}>Turn off link</button>}
+          {link?.published && <button type="button" className="quiet w-full" onClick={() => update(false)} disabled={busy}>Pause guest access</button>}
         </div>
       </>}
       <p role="status" className="hint">{busy ? "Updating guest link…" : status}</p>
