@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { formatAmount, parseAmount, publicDemo, thankYous, isGuestToken, toPublicWedding, readGiftAttempt } from "./guest-model.ts";
+import { formatAmount, parseAmount, publicDemo, thankYous, isGuestToken, toPublicWedding, readGiftAttempt, readGiftDraft } from "./guest-model.ts";
 import { guestShareUrl } from "../guest-share-url.ts";
 
 test("accepts small and partial gifts and preserves paise", () => {
@@ -56,4 +56,12 @@ test("restores the same pending or confirmed gift after a refresh", () => {
   assert.equal(readGiftAttempt("{broken"), null);
   assert.equal(readGiftAttempt(JSON.stringify({ ...attempt, key: "bad" })), null);
   assert.equal(readGiftAttempt(JSON.stringify({ ...attempt, gift: { ...attempt.gift, language: "bad" } })), null);
+});
+
+test("restores an unfinished draft without requiring a valid amount or guest name", () => {
+  const draft = { wishId: "japan", amount: "501.", name: "", language: "kn" };
+  assert.deepEqual(readGiftDraft(JSON.stringify({ ...draft, extra: true })), draft);
+  for (const invalid of [null, "{broken", JSON.stringify({ ...draft, language: "xx" }), JSON.stringify({ ...draft, amount: 501 }), JSON.stringify({ ...draft, name: "a".repeat(101) })]) {
+    assert.equal(readGiftDraft(invalid), null);
+  }
 });

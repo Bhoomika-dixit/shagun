@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState, type FormEvent } from "react";
-import { formatAmount, parseAmount, readGiftAttempt, thankYous, type Gift, type GiftAttempt, type PublicWedding, type PublicWish, type ThankYouLanguage } from "./guest-model";
+import { formatAmount, parseAmount, readGiftAttempt, readGiftDraft, thankYous, type Gift, type GiftAttempt, type GiftDraft, type PublicWedding, type ThankYouLanguage } from "./guest-model";
 import styles from "./guest.module.css";
 
 type Stage = "wishlist" | "review" | "thanks";
@@ -9,10 +9,11 @@ type Stage = "wishlist" | "review" | "thanks";
 export default function GuestEnvelope({ wedding, linkToken }: { wedding: PublicWedding; linkToken?: string }) {
   const sample = !linkToken;
   const [stage, setStage] = useState<Stage>("wishlist");
-  const [wish, setWish] = useState<PublicWish | undefined>(wedding.wishes[0]);
-  const [amount, setAmount] = useState("");
-  const [name, setName] = useState("");
-  const [language, setLanguage] = useState<ThankYouLanguage>("en");
+  const [draft, setDraft] = useState<GiftDraft>(() => ({
+    wishId: wedding.wishes[0]?.id ?? "", amount: "", name: "", language: "en",
+  }));
+  const wish = wedding.wishes.find(item => item.id === draft.wishId) ?? wedding.wishes[0];
+  const { amount, name, language } = draft;
   const [error, setError] = useState("");
   const [gift, setGift] = useState<Gift | null>(null);
   const nextFocus = useRef<"title" | "amount" | null>(null);
@@ -24,21 +25,41 @@ export default function GuestEnvelope({ wedding, linkToken }: { wedding: PublicW
   const [saveError, setSaveError] = useState("");
   const [restoredFor, setRestoredFor] = useState<string | null>(null);
   const storageKey = linkToken ? `shagun.gift-attempt.v1:${linkToken.toLowerCase()}` : null;
+  const draftKey = `shagun.gift-draft.v1:${linkToken?.toLowerCase() ?? "sample"}`;
 
   useEffect(() => {
-    if (!storageKey) return;
     try {
-      const saved = readGiftAttempt(sessionStorage.getItem(storageKey));
+      const saved = storageKey ? readGiftAttempt(sessionStorage.getItem(storageKey)) : null;
       if (saved) {
         submissionKey.current = saved.key;
         setGift(saved.gift);
         nextFocus.current = "title";
         setStage(saved.phase === "confirmed" ? "thanks" : "review");
         if (saved.phase === "pending") setSaveError("Confirm this earlier gift before starting a new one. Retrying won’t count it twice.");
+        else sessionStorage.removeItem(draftKey);
+      } else {
+        const previous = readGiftDraft(sessionStorage.getItem(draftKey));
+        if (previous) {
+          const available = wedding.wishes.some(item => item.id === previous.wishId);
+          // Never silently carry an amount over to a different wish.
+          setDraft(available ? previous : { ...previous, wishId: wedding.wishes[0]?.id ?? "", amount: "" });
+          if (!available) setError("That wish is no longer available. Choose another and enter a new amount.");
+        }
       }
-    } catch { /* In-memory retry remains available if browser storage is blocked. */ }
-    setRestoredFor(storageKey);
-  }, [storageKey]);
+    } catch { /* The form and in-memory retry still work if storage is blocked. */ }
+    setRestoredFor(draftKey);
+  }, [draftKey, storageKey, wedding.wishes]);
+
+  function updateDraft(change: Partial<GiftDraft>) {
+    const next = { ...draft, ...change };
+    setDraft(next);
+    // Save in the input handler so an immediate refresh cannot outrun an effect.
+    try { sessionStorage.setItem(draftKey, JSON.stringify(next)); } catch { /* Storage may be blocked. */ }
+  }
+
+  function clearDraft() {
+    try { sessionStorage.removeItem(draftKey); } catch { /* Storage may be blocked. */ }
+  }
 
   function remember(attempt: GiftAttempt): boolean {
     if (!storageKey) return false;
@@ -59,7 +80,7 @@ export default function GuestEnvelope({ wedding, linkToken }: { wedding: PublicW
 
   function review(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (!wish || (storageKey && restoredFor !== storageKey)) return;
+    if (!wish || restoredFor !== draftKey) return;
     const paise = parseAmount(amount);
     if (paise === null) {
       setError("Enter a positive amount in rupees with up to two decimal places.");
@@ -106,6 +127,7 @@ export default function GuestEnvelope({ wedding, linkToken }: { wedding: PublicW
         }
         remember({ key: submissionKey.current, gift, phase: "confirmed" });
       }
+      clearDraft();
       nextFocus.current = "title";
       setStage("thanks");
     } catch {
@@ -122,10 +144,8 @@ export default function GuestEnvelope({ wedding, linkToken }: { wedding: PublicW
     clearAttempt();
     setSaveError("");
     setGift(null);
-    setWish(wedding.wishes[0]);
-    setAmount("");
-    setName("");
-    setLanguage("en");
+    clearDraft();
+    setDraft({ wishId: wedding.wishes[0]?.id ?? "", amount: "", name: "", language: "en" });
     setError("");
     nextFocus.current = "title";
     setStage("wishlist");
@@ -149,7 +169,7 @@ export default function GuestEnvelope({ wedding, linkToken }: { wedding: PublicW
                 <legend><h2>Our wishlist</h2></legend>
                 {wedding.wishes.map(item => (
                   <label key={item.id} className={styles.wish}>
-                    <input type="radio" name="wish" checked={wish?.id === item.id} onChange={() => setWish(item)} />
+                    <input type="radio" name="wish" checked={wish?.id === item.id} onChange={() => updateDraft({ wishId: item.id })} />
                     <span className={styles.wishText}><strong>{item.name}</strong>{item.note && <span>{item.note}</span>}<span className={styles.target}>Gift goal: {formatAmount(item.targetPaise)}</span></span>
                   </label>
                 ))}
@@ -159,15 +179,15 @@ export default function GuestEnvelope({ wedding, linkToken }: { wedding: PublicW
                 <h2 id="gift-details">Send a little shagun</h2>
                 <p className="hint">Contributions here are simulated. No money moves.</p>
                 <label htmlFor="guest-amount">Your amount (₹)</label>
-                <input ref={amountInput} id="guest-amount" inputMode="decimal" placeholder="501" value={amount} maxLength={10} aria-invalid={!!error} aria-describedby={error ? "amount-error" : "amount-hint"} onChange={e => { setAmount(e.target.value); setError(""); }} />
+                <input ref={amountInput} id="guest-amount" inputMode="decimal" placeholder="501" value={amount} maxLength={10} aria-invalid={!!error} aria-describedby={error ? "amount-error" : "amount-hint"} onChange={e => { updateDraft({ amount: e.target.value }); setError(""); }} />
                 {error ? <p id="amount-error" className="error" role="alert">{error}</p> : <p id="amount-hint" className="hint">Any positive amount is welcome. The gift goal isn’t a minimum.</p>}
                 <label htmlFor="guest-name">Your name (optional)</label>
-                <input id="guest-name" placeholder="Leave blank to stay anonymous" value={name} maxLength={100} onChange={e => setName(e.target.value)} />
+                <input id="guest-name" placeholder="Leave blank to stay anonymous" value={name} maxLength={100} onChange={e => updateDraft({ name: e.target.value })} />
                 <label htmlFor="guest-language">Thank-you language</label>
-                <select id="guest-language" value={language} onChange={e => setLanguage(e.target.value as ThankYouLanguage)}>
+                <select id="guest-language" value={language} onChange={e => updateDraft({ language: e.target.value as ThankYouLanguage })}>
                   <option value="en">English</option><option value="kn">Kannada</option><option value="gu">Gujarati</option>
                 </select>
-                <button type="submit" disabled={!!storageKey && restoredFor !== storageKey} className={`primary w-full ${styles.action}`}>Review contribution</button>
+                <button type="submit" disabled={restoredFor !== draftKey} className={`primary w-full ${styles.action}`}>Review contribution</button>
               </section>
             </form>
           </>
