@@ -39,3 +39,49 @@ button:disabled { cursor:not-allowed; opacity:.58; }
 .error { background:#fce8e8; color:#821c29; }
 .saved { background:#e8f1e4; color:#214225; }
 @media (min-width:38rem) { .fields { grid-template-columns:1fr 1fr; } .save-row button { justify-self:end; } }
+
+:root { --blush:#f4e3e9; }
+.top { background:var(--paper); }
+.top-inner { max-width:34rem; min-height:3.85rem; }
+h1 { overflow-wrap:anywhere; }
+.back-link { padding-left:0; color:var(--wine); display:inline-flex; align-items:center; gap:.48rem; background:transparent; }
+.back-link span { font-size:1.55rem; line-height:.8; }
+.wedding-banner { position:relative; isolation:isolate; overflow:hidden; margin:0 0 1.6rem; padding:1.25rem 1rem 1.35rem; border-radius:1.35rem; background:var(--blush); color:var(--ink); text-align:center; }
+.wedding-banner::before,.wedding-banner::after { content:""; position:absolute; z-index:-1; width:4.3rem; height:4.3rem; border:1px solid #c99aaa; border-radius:65% 22%; opacity:.5; bottom:-2.6rem; transform:rotate(-24deg); }
+.wedding-banner::before { left:-1.5rem; }
+.wedding-banner::after { right:-1.5rem; transform:rotate(24deg); }
+.banner-star { display:block; color:var(--wine); font-size:1.45rem; margin-bottom:.45rem; }
+.wedding-banner h1 { font-size:clamp(1.95rem, 9vw, 3.5rem); margin:.5rem 0 .75rem; }
+.wedding-banner .sub { margin:0; }
+.studio { max-width:32rem; }
+.studio-login { max-width:26rem; }
+.studio-login .wedding-banner h1 { font-size:clamp(1.85rem, 7vw, 2.45rem); }
+.studio-heading { margin:0 0 1.15rem; }
+.studio-heading h1 { font-size:clamp(2rem, 8vw, 3.2rem); margin:.45rem 0 .75rem; }
+.studio-row { width:100%; text-align:left; display:flex; align-items:center; gap:.7rem; min-height:3.95rem; border:1px solid var(--line); background:var(--white); color:var(--ink); border-radius:1rem; padding:.62rem .8rem; overflow-wrap:anywhere; list-style:none; }
+.studio-row:hover { border-color:#c9a4b2; background:#fff8fa; }
+.studio-row strong,.studio-row small { display:block; }
+.studio-row small { color:var(--muted); font-weight:400; font-size:.84rem; margin-top:.1rem; }
+.studio-row::-webkit-details-marker { display:none; }
+.studio-icon { display:grid; place-items:center; width:2.45rem; height:2.45rem; flex:0 0 2.45rem; border-radius:.72rem; color:var(--wine); background:var(--blush); font-size:1.3rem; }
+.row-chevron { margin-left:auto; color:var(--muted); font-size:1.35rem; }
+.studio-rows { display:grid; gap:.55rem; }
+.studio-save { margin-top:1.15rem; }
+.studio-caption { text-align:center; color:var(--muted); font-size:.875rem; margin-top:1.5rem; }
+.studio-details { margin:.55rem 0; overflow:hidden; border-radius:1rem; }
+.studio-details summary { cursor:pointer; }
+.studio-details[open] { border:1px solid var(--line); background:var(--white); }
+.studio-details[open] summary { border:0; border-radius:0; border-bottom:1px solid var(--line); }
+.studio-details[open] .row-chevron { transform:rotate(90deg); }
+.studio-fields { padding:.6rem .85rem; }
+.setup-heading { margin:1.55rem 0 .8rem; }
+.publish-card { padding:1rem; border-radius:1.1rem; border:1px solid var(--line); background:var(--blush); }
+.publish-card .hint { margin:.45rem 0 .8rem; }
+.invite-dot { display:inline-block; width:.52rem; height:.52rem; margin-right:.5rem; background:var(--wine); border-radius:50%; vertical-align:middle; }
+.studio-share-preview { margin-top:1rem; }
+.studio-share-preview ul { list-style:disc; padding-left:1.1rem; color:var(--muted); }
+.studio-link { display:flex; align-items:center; justify-content:center; min-height:2.85rem; border-radius:.65rem; padding:.45rem .85rem; font-weight:700; }
+.qr-card { text-align:center; display:grid; place-items:center; background:var(--white); border:1px solid var(--line); border-radius:1.15rem; padding:1.2rem .8rem .65rem; margin:.75rem 0; }
+.qr-card img { width:9rem; height:9rem; image-rendering:auto; background:white; }
+.match-row { justify-content:space-between; color:var(--wine); border-color:#c9a4b2; background:var(--blush); }
+:where(summary,a):focus-visible { outline:3px solid #9c3c62; outline-offset:2px; }

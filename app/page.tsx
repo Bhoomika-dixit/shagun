@@ -1,5 +1,8 @@
 "use client";
 
+import DemoLedgerPanel from "./demo-ledger-panel";
+import GuestLinkPanel from "./guest-link-panel";
+
 import { createClient, type Session } from "@supabase/supabase-js";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { demoDraft, emptyDraft, languages, toDraft, validateDraft, type Guest, type HostDraft, type HostSetup, type Language, type Wish } from "./host-model";
@@ -7,6 +10,8 @@ import { demoDraft, emptyDraft, languages, toDraft, validateDraft, type Guest, t
 const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
 const key = process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY;
 const canDemo = process.env.NODE_ENV === "development" && process.env.NEXT_PUBLIC_ENABLE_HOST_DEMO === "true";
+type HostView = "home" | "details" | "wishes" | "guests" | "upi" | "share" | "ledger";
+const rupees = new Intl.NumberFormat("en-IN", { style: "currency", currency: "INR", maximumFractionDigits: 2, minimumFractionDigits: 0 });
 const demoStorage = "shagun.host.sample.v1";
 const supabase = (() => {
   if (!url || !key || !key.startsWith("sb_publishable_")) return null;
@@ -27,6 +32,11 @@ export default function HostPage() {
   const [retry, setRetry] = useState(0);
   const [saved, setSaved] = useState("");
   const [error, setError] = useState("");
+  const [view, setView] = useState<HostView>("home");
+  const [expanded, setExpanded] = useState<string | null>(null);
+  const [guestQuery, setGuestQuery] = useState("");
+  const [dirty, setDirty] = useState(false);
+  const [setupSaved, setSetupSaved] = useState(false);
   const pendingFocus = useRef<string | null>(null);
   const hostId = session?.user.id;
 
@@ -49,10 +59,13 @@ export default function HostPage() {
       setError("");
       setSaved("");
       setDraft(emptyDraft);
+      setDirty(false);
+      setSetupSaved(false);
+      setView("home");
       try {
         const { data, error } = await supabase.from("host_setups").select("setup").eq("host_id", hostId).maybeSingle();
         if (error) throw error;
-        if (current && data) setDraft(toDraft(data.setup as HostSetup));
+        if (current && data) { setDraft(toDraft(data.setup as HostSetup)); setSetupSaved(true); }
       } catch {
         if (current) {
           setLoadFailed(true);
@@ -70,11 +83,21 @@ export default function HostPage() {
     if (!pendingFocus.current) return;
     document.getElementById(pendingFocus.current)?.focus();
     pendingFocus.current = null;
-  }, [draft]);
+  }, [draft, expanded, view]);
+
+  function navigate(next: HostView) {
+    setExpanded(null);
+    setGuestQuery("");
+    setSaved("");
+    setError("");
+    pendingFocus.current = "studio-title";
+    setView(next);
+  }
 
   function edit(update: (previous: HostDraft) => HostDraft) {
     setSaved("");
     setError("");
+    setDirty(true);
     setDraft(update);
   }
 
@@ -99,6 +122,8 @@ export default function HostPage() {
       const cached = localStorage.getItem(demoStorage);
       setDraft(cached ? toDraft(JSON.parse(cached) as HostSetup) : demoDraft);
     } catch { setDraft(demoDraft); }
+    setDirty(false);
+    setView("home");
     setDemo(true);
   }
 
@@ -106,6 +131,8 @@ export default function HostPage() {
     setError("");
     setSaved("");
     if (demo) {
+      setView("home");
+      setDirty(false);
       setDemo(false);
       setDraft(emptyDraft);
       return;
@@ -114,6 +141,8 @@ export default function HostPage() {
     try {
       const { error } = (await supabase?.auth.signOut({ scope: "local" })) ?? { error: null };
       if (error) throw error;
+      setView("home");
+      setDirty(false);
       setDraft(emptyDraft);
     } catch { setError("Couldn’t sign out. Try again."); }
     finally { setBusy(false); }
@@ -127,7 +156,16 @@ export default function HostPage() {
     const result = validateDraft(draft);
     if ("error" in result) {
       setError(result.error);
-      document.getElementById(result.field)?.focus();
+      const field = result.field;
+      const entity = draft.guests.find(g => field === `guest-${g.id}` || field === `language-${g.id}`)
+        ?? draft.wishes.find(w => field === `wish-${w.id}` || field === `target-${w.id}`);
+      const targetView = field.startsWith("guest-") || field.startsWith("language-") ? "guests"
+        : field.startsWith("wish-") || field.startsWith("target-") ? "wishes" : field === "upi" ? "upi" : "details";
+      setGuestQuery("");
+      pendingFocus.current = field;
+      setExpanded(entity?.id ?? null);
+      setView(targetView);
+      if (targetView === view && expanded === (entity?.id ?? null)) document.getElementById(field)?.focus();
       return;
     }
     setBusy(true);
@@ -137,6 +175,8 @@ export default function HostPage() {
         const { error } = await supabase.from("host_setups").upsert({ host_id: hostId, setup: result.data });
         if (error) throw error;
       } else throw new Error("Not signed in");
+      setDirty(false);
+      setSetupSaved(true);
       setSaved(demo ? "Sample setup saved in this browser." : "Wedding setup saved.");
     } catch { setError("Couldn’t save your setup. Your edits are still here. Try again."); }
     finally { setBusy(false); }
@@ -144,11 +184,14 @@ export default function HostPage() {
 
   function addGuest() {
     const id = crypto.randomUUID();
+    setGuestQuery("");
+    setExpanded(id);
     pendingFocus.current = "guest-" + id;
     edit(d => ({ ...d, guests: [...d.guests, { id, name: "", language: "" }] }));
   }
   function addWish() {
     const id = crypto.randomUUID();
+    setExpanded(id);
     pendingFocus.current = "wish-" + id;
     edit(d => ({ ...d, wishes: [...d.wishes, { id, name: "", target: "" }] }));
   }
@@ -160,90 +203,145 @@ export default function HostPage() {
   }
 
   const signedIn = !!session || demo;
+  const available = demo || (!!hostId && loadedHost === hostId && !checking && !loadFailed);
+  const showEditor = ["details", "wishes", "guests", "upi"].includes(view);
+  const sections: { view: HostView; title: string; description: string; icon: string }[] = [
+    {view:"wishes", title:"Wishlist", description:draft.wishes.length ? `${draft.wishes.length} ${draft.wishes.length === 1 ? "wish" : "wishes"}` : "Add a wish guests can contribute toward", icon:"♡"},
+    {view:"guests", title:"Guest list", description:`${draft.guests.length} ${draft.guests.length === 1 ? "guest" : "guests"} · Optional languages`, icon:"☷"},
+    {view:"upi", title:"UPI details", description:draft.upi ? "Added · Demo only" : "Not added · Demo only", icon:"✦"},
+  ];
+  const actions = [
+    ...sections,
+    {view:"details" as const, title:"Wedding details", description:"Edit the couple’s names", icon:"◇"},
+    ...(!demo ? [{view:"ledger" as const, title:"Gift ledger", description:"Private demo contribution history", icon:"▤"}] : []),
+  ];
+  const title = actions.find(action => action.view === view)?.title;
+
   return (
     <>
       <header className="top"><div className="shell top-inner">
-        <span className="brand"><span aria-hidden="true">✦</span> shagun.</span>
-        {signedIn ? <button type="button" className="quiet" disabled={busy} onClick={signOut}>{demo ? "Exit sample" : "Sign out"}</button> : <span className="badge">Host studio</span>}
+        {signedIn && view !== "home"
+          ? <button className="back-link" type="button" disabled={busy} onClick={() => navigate("home")}><span aria-hidden="true">‹</span> Your wedding</button>
+          : <span className="brand"><span aria-hidden="true">✦</span> shagun.</span>}
+        <span className="badge">Host</span>
       </div></header>
-      <main className="shell">
-        {!authReady ? <p role="status">Checking your sign-in…</p> : !signedIn ? (
-          <section className="login sheet">
-            <p className="eyebrow">For the couple</p>
-            <h1>A little shagun.<br />A lot of love.</h1>
-            <p className="sub">Set up a wedding wishlist that feels more personal than a cash envelope.</p>
+      <main className={`shell studio ${!signedIn ? "studio-login" : ""}`}>
+        {!authReady ? <p role="status">Checking your sign-in…</p> : !signedIn ? <>
+          <div className="wedding-banner">
+            <span className="banner-star" aria-hidden="true">✦</span>
+            <p className="eyebrow">Host studio</p>
+            <h1>Set up your wedding</h1>
+            <p className="sub">Your wishlist, invite link and gifts.</p>
+          </div>
+          <section aria-labelledby="signin-heading">
+            <h2 id="signin-heading">Sign in</h2>
+            <p className="sub">Use your existing host account.</p>
             <form onSubmit={signIn}>
               <label htmlFor="email">Email</label>
-              <input id="email" type="email" autoComplete="username" required value={email} onChange={e => setEmail(e.target.value)} />
+              <input id="email" type="email" placeholder="you@example.com" autoComplete="username" required value={email} onChange={e => setEmail(e.target.value)} />
               <label htmlFor="password">Password</label>
               <input id="password" type="password" autoComplete="current-password" required value={password} onChange={e => setPassword(e.target.value)} />
-              <button type="submit" className="primary w-full" disabled={busy || !supabase}>{busy ? "Signing in…" : "Sign in to your wedding"}</button>
+              <button type="submit" className="primary w-full studio-save" disabled={busy || !supabase}>{busy ? "Signing in…" : "Sign in"}</button>
             </form>
             {!supabase && <p className="hint">Host sign-in needs a Supabase project. See the setup steps in the README.</p>}
             {canDemo && !supabase && <button type="button" className="quiet w-full" onClick={startDemo}>Try with sample data</button>}
             {error && <p role="alert" className="error">{error}</p>}
+            <p className="studio-caption">Guests don’t need an account.</p>
           </section>
-        ) : (
-          <>
-            <div className="intro">
-              <p className="eyebrow">{demo ? "Sample mode · this browser only" : "Your host studio"}</p>
-              <h1>Make it yours.</h1>
-              <p className="sub">Add your people, the gifts you’re saving for, and where the shagun should go.</p>
+        </> : !available ? (
+          loadFailed ? <div className="sheet"><p role="alert" className="error">{error}</p><button className="secondary" onClick={() => setRetry(n => n + 1)}>Try again</button></div> : <p role="status">Loading your wedding setup…</p>
+        ) : <>
+          {view === "home" && <div className="studio-heading">
+            <p className="eyebrow">{demo ? "Sample mode" : "Your wedding"}</p>
+            <h1 id="studio-title" tabIndex={-1}>{draft.couple.trim() || "Set up your wedding"}</h1>
+            {dirty && <p className="hint">You have unsaved edits. Open a setup section to save them.</p>}
+          </div>}
+          {!demo && supabase && hostId && (view === "home" || view === "share") && (
+            <GuestLinkPanel key={hostId} client={supabase} hostId={hostId} compact={view === "home"} onOpen={() => navigate("share")}
+              couple={draft.couple.trim()} wishes={draft.wishes} dirty={dirty} setupSaved={setupSaved} />
+          )}
+          {view === "home" && <>
+            <section aria-labelledby="setup-heading">
+              <h2 id="setup-heading" className="setup-heading">Wedding setup</h2>
+              <div className="studio-rows">
+                {actions.map(action => <button key={action.view} type="button" className="studio-row" onClick={() => navigate(action.view)}>
+                  <span className="studio-icon" aria-hidden="true">{action.icon}</span>
+                  <span><strong>{action.title}</strong><small>{action.description}</small></span>
+                  <span className="row-chevron" aria-hidden="true">›</span>
+                </button>)}
+              </div>
+            </section>
+            {error && <p role="alert" className="error">{error}</p>}
+            <button type="button" className="quiet studio-save" disabled={busy} onClick={signOut}>{demo ? "Exit sample" : "Sign out"}</button>
+          </>}
+          {showEditor && <>
+            <div className="studio-heading">
+              <p className="eyebrow">Wedding setup</p>
+              <h1 id="studio-title" tabIndex={-1}>{title}</h1>
             </div>
-            {!demo && (checking || loadedHost !== hostId) ? <p role="status">Loading your wedding setup…</p> : loadFailed ? (
-              <div className="sheet"><p role="alert" className="error">{error}</p><button className="secondary" onClick={() => setRetry(n => n + 1)}>Try again</button></div>
-            ) : (
-              <form onSubmit={save} noValidate>
-                <fieldset disabled={busy}>
+            <form onSubmit={save} noValidate>
+              <fieldset disabled={busy}>
+                {view === "details" && <section className="sheet">
+                  <label htmlFor="couple">Couple’s names</label>
+                  <input id="couple" placeholder="Aditi & Rohan" maxLength={100} value={draft.couple} onChange={e => edit(d => ({...d, couple:e.target.value}))} />
+                </section>}
+                {view === "guests" && <>
+                  <p className="hint">Guests who select their name get a thank-you in this language and English. No language set? They’ll see English.</p>
+                  <label htmlFor="guest-search">Find a guest</label>
+                  <input id="guest-search" type="search" placeholder="Search the guest list" value={guestQuery} onChange={e => setGuestQuery(e.target.value)} />
+                  <button type="button" className="secondary w-full" onClick={addGuest} disabled={draft.guests.length >= 250}>Add a guest</button>
+                  {!draft.guests.length && <p className="hint">No guests yet. A guest list is optional.</p>}
+                  {draft.guests.map((guest, index) => !guestQuery || expanded === guest.id || !guest.name || guest.name.toLowerCase().includes(guestQuery.trim().toLowerCase()) ? <details open={expanded === guest.id} key={guest.id} className="studio-details">
+                    <summary className="studio-row" onClick={e => {e.preventDefault(); setExpanded(expanded === guest.id ? null : guest.id);}}>
+                      <span className="studio-icon" aria-hidden="true">☷</span>
+                      <span><strong>{guest.name || "New guest"}</strong><small>{guest.language ? languages[guest.language] : "No language set"}</small></span>
+                      <span className="row-chevron" aria-hidden="true">›</span>
+                    </summary>
+                    <div className="studio-fields">
+                      <label htmlFor={`guest-${guest.id}`}>Name</label>
+                      <input id={`guest-${guest.id}`} value={guest.name} maxLength={100} placeholder="Maya Auntie" onChange={e => changeGuest(guest.id,{name:e.target.value})} />
+                      <label htmlFor={`language-${guest.id}`}>Thank-you language</label>
+                      <select id={`language-${guest.id}`} value={guest.language} onChange={e => changeGuest(guest.id,{language:e.target.value as Language | ""})}><option value="">Not set (English)</option>{Object.entries(languages).map(([id,name]) => <option key={id} value={id}>{name}</option>)}</select>
+                      <button aria-label={`Remove guest ${index+1}`} type="button" className="quiet" onClick={() => edit(d => ({...d,guests:d.guests.filter(g=>g.id!==guest.id)}))}>Remove guest</button>
+                    </div>
+                  </details> : null)}
+                </>}
+                {view === "wishes" && <>
+                  <p className="hint">Guests can contribute any amount. The goal isn’t a minimum.</p>
+                  {!draft.wishes.length && <p className="hint">Add your first wish to share your invitation.</p>}
+                  {draft.wishes.map((wish, index) => <details open={expanded === wish.id} key={wish.id} className="studio-details">
+                    <summary className="studio-row" onClick={e => {e.preventDefault(); setExpanded(expanded === wish.id ? null : wish.id);}}>
+                      <span className="studio-icon" aria-hidden="true">♡</span>
+                      <span><strong>{wish.name || "New wish"}</strong><small>{wish.target && Number(wish.target) > 0 ? `${rupees.format(Number(wish.target))} goal` : "No amount set"}</small></span>
+                      <span className="row-chevron" aria-hidden="true">›</span>
+                    </summary>
+                    <div className="studio-fields">
+                      <label htmlFor={`wish-${wish.id}`}>Gift name</label>
+                      <input id={`wish-${wish.id}`} value={wish.name} maxLength={100} placeholder="Japan trip" onChange={e => changeWish(wish.id,{name:e.target.value})} />
+                      <label htmlFor={`target-${wish.id}`}>Target amount (₹)</label>
+                      <input id={`target-${wish.id}`} inputMode="decimal" value={wish.target} maxLength={10} placeholder="75000" onChange={e => changeWish(wish.id,{target:e.target.value})} />
+                      <button aria-label={`Remove wish ${index+1}`} type="button" className="quiet" onClick={() => edit(d => ({...d,wishes:d.wishes.filter(w=>w.id!==wish.id)}))}>Remove wish</button>
+                    </div>
+                  </details>)}
+                  <button type="button" className="secondary w-full" onClick={addWish} disabled={draft.wishes.length >= 50}>Add a wish</button>
+                </>}
+                {view === "upi" && <>
+                  <p className="hint">Optional while gifts are simulated.</p>
                   <section className="sheet">
-                    <p className="eyebrow">01 · The couple</p>
-                    <h2>Wedding details</h2>
-                    <label htmlFor="couple">Couple’s names</label>
-                    <input id="couple" placeholder="Aditi & Rohan" maxLength={100} value={draft.couple} onChange={e => edit(d => ({ ...d, couple: e.target.value }))} />
+                    <label htmlFor="upi">Your UPI ID</label>
+                    <input id="upi" autoCapitalize="none" spellCheck={false} placeholder="name@bank" value={draft.upi} maxLength={100} onChange={e => edit(d => ({...d,upi:e.target.value}))} />
+                    <p className="hint">This stays private in demo mode.</p>
                   </section>
-                  <section className="sheet">
-                    <p className="eyebrow">02 · Your people</p>
-                    <h2>Guest list <span className="count">{draft.guests.length}</span></h2>
-                    <p className="hint">Language is optional. You can use it for a personal thank-you later.</p>
-                    {draft.guests.map((guest, index) => <div className="entry" key={guest.id}>
-                      <div className="entry-top"><span>Guest {index + 1}</span><button aria-label={`Remove guest ${index + 1}`} type="button" className="quiet" onClick={() => edit(d => ({ ...d, guests: d.guests.filter(g => g.id !== guest.id) }))}>Remove</button></div>
-                      <div className="fields">
-                        <div><label htmlFor={`guest-${guest.id}`}>Name</label><input id={`guest-${guest.id}`} placeholder="Meera Aunty" value={guest.name} maxLength={100} onChange={e => changeGuest(guest.id, { name: e.target.value })} /></div>
-                        <div><label htmlFor={`language-${guest.id}`}>Thank-you language</label><select id={`language-${guest.id}`} value={guest.language} onChange={e => changeGuest(guest.id, { language: e.target.value as Language | "" })}><option value="">Not set</option>{Object.entries(languages).map(([id, name]) => <option value={id} key={id}>{name}</option>)}</select></div>
-                      </div>
-                    </div>)}
-                    <button type="button" className="secondary" onClick={addGuest} disabled={draft.guests.length >= 250}>+ Add guest</button>
-                  </section>
-                  <section className="sheet">
-                    <p className="eyebrow">03 · Your wishes</p>
-                    <h2>Wishlist <span className="count">{draft.wishes.length}</span></h2>
-                    <p className="hint">Set a target for each gift. Guests will be able to contribute part of it.</p>
-                    {draft.wishes.map((wish, index) => <div className="entry" key={wish.id}>
-                      <div className="entry-top"><span>Wish {index + 1}</span><button aria-label={`Remove wish ${index + 1}`} type="button" className="quiet" onClick={() => edit(d => ({ ...d, wishes: d.wishes.filter(w => w.id !== wish.id) }))}>Remove</button></div>
-                      <div className="fields">
-                        <div><label htmlFor={`wish-${wish.id}`}>Gift name</label><input id={`wish-${wish.id}`} placeholder="Japan trip" value={wish.name} maxLength={100} onChange={e => changeWish(wish.id, { name: e.target.value })} /></div>
-                        <div><label htmlFor={`target-${wish.id}`}>Target amount (₹)</label><input id={`target-${wish.id}`} inputMode="decimal" placeholder="75000" value={wish.target} maxLength={10} onChange={e => changeWish(wish.id, { target: e.target.value })} /></div>
-                      </div>
-                    </div>)}
-                    <button type="button" className="secondary" onClick={addWish} disabled={draft.wishes.length >= 50}>+ Add wishlist item</button>
-                  </section>
-                  <section className="sheet">
-                    <p className="eyebrow">04 · Receiving shagun</p>
-                    <h2>UPI details</h2>
-                    <label htmlFor="upi">UPI ID (optional for now)</label>
-                    <input id="upi" autoCapitalize="none" spellCheck={false} placeholder="name@provider" value={draft.upi} maxLength={100} onChange={e => edit(d => ({ ...d, upi: e.target.value }))} />
-                    <p className="hint">This saves a payment address only. It doesn’t verify the ID or move money.</p>
-                  </section>
-                </fieldset>
-                <div className="save-row">
-                  {error && <p role="alert" className="error">{error}</p>}
-                  <p role="status" className={saved ? "saved" : "sr-only"}>{saved}</p>
-                  <button type="submit" className="primary" disabled={busy}>{busy ? "Saving…" : "Save wedding setup"}</button>
-                </div>
-              </form>
-            )}
-          </>
-        )}
+                  <div className="publish-card"><strong>No real payments yet</strong><p className="hint">Saving a UPI ID won’t turn on payments.</p></div>
+                </>}
+              </fieldset>
+              {error && <p role="alert" className="error">{error}</p>}
+              <p role="status" className={saved ? "saved" : "sr-only"}>{saved}</p>
+              <button type="submit" className="primary w-full studio-save" disabled={busy}>{busy ? "Saving…" : `Save ${view === "wishes" ? "wishlist" : view === "guests" ? "guest list" : view === "upi" ? "UPI details" : "wedding details"}`}</button>
+            </form>
+          </>}
+          {view === "ledger" && !demo && supabase && <><h1 id="studio-title" tabIndex={-1}>Gift ledger</h1><DemoLedgerPanel client={supabase} /></>}
+        </>}
       </main>
     </>
   );
