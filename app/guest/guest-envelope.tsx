@@ -1,10 +1,10 @@
 "use client";
 
 import { useEffect, useRef, useState, type FormEvent } from "react";
-import { defaultThankYouLanguage, formatAmount, parseAmount, readGiftAttempt, readGiftDraft, readGuestNameMatch, thankYouLines, thankYous, type Gift, type GiftAttempt, type GiftDraft, type GuestNameMatch, type PublicWedding } from "./guest-model";
+import { defaultThankYouLanguage, formatAmount, parseAmount, readGiftAttempt, readGiftDraft, readGuestNameMatch, thankYous, type Gift, type GiftAttempt, type GiftDraft, type GuestNameMatch, type PublicWedding } from "./guest-model";
 import styles from "./guest.module.css";
 
-type Stage = "wishlist" | "review" | "thanks";
+type Stage = "wishlist" | "envelope" | "retry" | "thanks";
 type NameCheck =
   | { status: "found" | "selected"; guest: GuestNameMatch }
   | { status: "not-found" | "unavailable" | "typed" };
@@ -41,7 +41,7 @@ export default function GuestEnvelope({ wedding, linkToken }: { wedding: PublicW
         submissionKey.current = saved.key;
         setGift(saved.gift);
         nextFocus.current = "title";
-        setStage(saved.phase === "confirmed" ? "thanks" : "review");
+        setStage(saved.phase === "confirmed" ? "thanks" : "retry");
         if (saved.phase === "pending") setSaveError("Confirm this earlier gift before starting a new one. Retrying won’t count it twice.");
         else sessionStorage.removeItem(draftKey);
       } else {
@@ -50,6 +50,7 @@ export default function GuestEnvelope({ wedding, linkToken }: { wedding: PublicW
           const available = wedding.wishes.some(item => item.id === previous.wishId);
           // Never silently carry an amount over to a different wish.
           setDraft(available ? previous : { ...previous, wishId: wedding.wishes[0]?.id ?? "", amount: "" });
+          if (available && (previous.open ?? !!(previous.amount || previous.name))) setStage("envelope");
           if (!available) setError("That wish is no longer available. Choose another and enter a new amount.");
         }
       }
@@ -138,9 +139,23 @@ export default function GuestEnvelope({ wedding, linkToken }: { wedding: PublicW
     if (nameCheck?.status === "found") matchButton.current?.focus();
   }, [nameCheck]);
 
-  async function review(event: FormEvent<HTMLFormElement>) {
+  function openWish(id: string) {
+    updateDraft({ wishId: id, open: true, ...(id === draft.wishId ? {} : { amount: "" }) });
+    setError("");
+    nextFocus.current = "title";
+    setStage("envelope");
+  }
+
+  function backToWishlist() {
+    updateDraft({ open: false });
+    setError("");
+    nextFocus.current = "title";
+    setStage("wishlist");
+  }
+
+  async function send(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (!wish || restoredFor !== draftKey || checkingName || nameRequest.current) return;
+    if (!wish || restoredFor !== draftKey || checkingName || saving || nameRequest.current) return;
     const paise = parseAmount(amount);
     if (paise === null) {
       setError("Enter a positive amount in rupees with up to two decimal places.");
@@ -159,17 +174,20 @@ export default function GuestEnvelope({ wedding, linkToken }: { wedding: PublicW
     }
     if (checked?.status === "unavailable") return;
     const matched = checked?.status === "selected" ? checked.guest : null;
-    setGift({
+    await simulate({
       wish, paise,
       name: matched?.name ?? name.trim().slice(0, 100),
       language: matched?.language ?? defaultThankYouLanguage,
     });
-    nextFocus.current = "title";
-    setStage("review");
   }
 
-  async function simulate() {
-    if (stage !== "review" || !gift || submitted.current) return;
+  async function simulate(gift: Gift) {
+    if (submitted.current) return;
+    setGift(gift);
+    const retry = () => {
+      nextFocus.current = "title";
+      setStage("retry");
+    };
     submitted.current = true;
     setSaveError("");
     setSaving(true);
@@ -192,12 +210,14 @@ export default function GuestEnvelope({ wedding, linkToken }: { wedding: PublicW
         });
         if (result.status === 429) {
           setSaveError("This wishlist is receiving a lot of demo gifts. Wait a bit, then retry this same gift.");
+          retry();
           return;
         }
         if (!result.ok) throw new Error("Demo storage failed");
         if (await result.json() !== true) {
           clearAttempt();
           setSaveError("This wish or wedding link is no longer available. Reopen the link to check the latest wishlist.");
+          retry();
           return;
         }
         remember({ key: submissionKey.current, gift, phase: "confirmed" });
@@ -206,6 +226,7 @@ export default function GuestEnvelope({ wedding, linkToken }: { wedding: PublicW
       nextFocus.current = "title";
       setStage("thanks");
     } catch {
+      retry();
       setSaveError(canResumeAfterRefresh
         ? "Couldn’t confirm that your demo gift was saved. Try again in this tab; it won’t be counted twice."
         : "Couldn’t confirm that your demo gift was saved. Retry here without closing or reloading this page.");
@@ -228,75 +249,92 @@ export default function GuestEnvelope({ wedding, linkToken }: { wedding: PublicW
   }
 
   if (!wish) return <main className="shell"><h1>No wishes yet</h1><p>Check back with the couple later.</p></main>;
+  const value = parseAmount(amount);
 
   return (
     <>
-      <header className="top"><div className="shell top-inner"><span className="brand"><span aria-hidden="true">✦</span> shagun.</span><span className="badge">{sample ? "Sample wedding" : "Wedding wishlist"}</span></div></header>
+      <header className="top"><div className="shell top-inner">
+        {stage === "envelope" ? <button type="button" className="back-link" disabled={checkingName || saving} onClick={backToWishlist}><span aria-hidden="true">‹</span> Wishlist</button>
+          : <span className="brand"><span aria-hidden="true">✦</span> shagun.</span>}
+        <span className="badge">{sample ? "Sample wedding" : "Guest"}</span>
+      </div></header>
       <main className={`shell ${styles.main}`}>
-        {stage === "wishlist" ? (
-          <>
-            <div className={styles.invite}>
-              <p className="eyebrow">With love from</p>
-              <h1 ref={heading} tabIndex={-1}>{wedding.couple}</h1>
-              <p className="sub">The best gift is having you with us. If you’d like to send a little shagun, here are a few things we’re dreaming about.</p>
+        {stage === "wishlist" ? <>
+          <div className="wedding-banner">
+            <span className="banner-star" aria-hidden="true">✦</span>
+            <p className="eyebrow">With love from</p>
+            <h1 ref={heading} tabIndex={-1}>{wedding.couple}</h1>
+            <p className="sub">Having you there is the best gift.<br />If you’d like, send a little shagun.</p>
+          </div>
+          <section aria-labelledby="wishes">
+            <h2 id="wishes">Our wishlist</h2>
+            <p className="hint">Pick a wish. Give whatever feels right.</p>
+            {error && <p role="status" className="error">{error}</p>}
+            <ul className={styles.wishes}>{wedding.wishes.map((item, index) => (
+              <li key={item.id}><button type="button" className="studio-row" disabled={restoredFor !== draftKey} onClick={() => openWish(item.id)}>
+                <span aria-hidden="true" className="studio-icon">{["✧", "✦", "⌂"][index % 3]}</span>
+                <span><strong>{item.name}</strong><small>{item.note || `Gift goal: ${formatAmount(item.targetPaise)}`}</small>
+                  {draft.open === false && draft.wishId === item.id && (draft.amount || draft.name) && <small className={styles.draftLabel}>Draft saved in this tab</small>}
+                </span>
+                <span aria-hidden="true" className="row-chevron">›</span>
+              </button></li>
+            ))}</ul>
+            <p className={styles.footer}>No account needed to send a gift.</p>
+          </section>
+        </> : stage === "envelope" ? (
+          <form onSubmit={send} noValidate>
+            <div className={styles.heading}><p className="eyebrow">Your envelope</p><h1 ref={heading} tabIndex={-1}>Send a little shagun</h1></div>
+            <div className={styles.recipient}><span className="studio-icon" aria-hidden="true">✧</span><span><strong>{wish.name}</strong><small>For {wedding.couple}</small></span></div>
+            <label htmlFor="guest-amount">Your amount (₹)</label>
+            <input ref={amountInput} id="guest-amount" disabled={checkingName || saving} inputMode="decimal" placeholder="501" value={amount} maxLength={10} aria-invalid={!!error} aria-describedby={error ? "amount-error" : "amount-hint"} onChange={e => { updateDraft({ amount: e.target.value }); setError(""); }} />
+            <div className={styles.presets} aria-label="Suggested amounts">
+              {["501", "1001"].map(n => <button key={n} type="button" aria-pressed={amount === n} disabled={checkingName || saving} onClick={() => { updateDraft({amount:n}); setError(""); }}>{formatAmount(Number(n) * 100)}</button>)}
+              <button type="button" disabled={checkingName || saving} onClick={() => { amountInput.current?.focus(); amountInput.current?.select(); }}>Custom amount</button>
             </div>
-            <form onSubmit={review} noValidate>
-              <fieldset className={styles.wishes} disabled={checkingName}>
-                <legend><h2>Our wishlist</h2></legend>
-                {wedding.wishes.map(item => (
-                  <label key={item.id} className={styles.wish}>
-                    <input type="radio" name="wish" checked={wish?.id === item.id} onChange={() => updateDraft({ wishId: item.id })} />
-                    <span className={styles.wishText}><strong>{item.name}</strong>{item.note && <span>{item.note}</span>}<span className={styles.target}>Gift goal: {formatAmount(item.targetPaise)}</span></span>
-                  </label>
-                ))}
-              </fieldset>
-              <section className="sheet" aria-labelledby="gift-details">
-                <p className="eyebrow">Your envelope</p>
-                <h2 id="gift-details">Send a little shagun</h2>
-                <p className="hint">Contributions here are simulated. No money moves.</p>
-                <label htmlFor="guest-amount">Your amount (₹)</label>
-                <input ref={amountInput} id="guest-amount" disabled={checkingName} inputMode="decimal" placeholder="501" value={amount} maxLength={10} aria-invalid={!!error} aria-describedby={error ? "amount-error" : "amount-hint"} onChange={e => { updateDraft({ amount: e.target.value }); setError(""); }} />
-                {error ? <p id="amount-error" className="error" role="alert">{error}</p> : <p id="amount-hint" className="hint">Any positive amount is welcome. The gift goal isn’t a minimum.</p>}
-                <label htmlFor="guest-name">Your name (optional)</label>
-                <input id="guest-name" placeholder="Leave blank to stay anonymous" value={name} maxLength={100} autoComplete="name" aria-describedby="guest-name-hint" onChange={e => editName(e.target.value)} />
-                <p id="guest-name-hint" className="hint">If your name isn’t on the guest list, you can still use the name you typed.</p>
-                <div aria-live="polite">
-                  {checkingName && <p className="hint">Checking the guest list…</p>}
-                  {nameCheck?.status === "found" && (
-                    <button ref={matchButton} type="button" className="secondary w-full" onClick={() => setNameCheck({ ...nameCheck, status: "selected" })}>Select {nameCheck.guest.name}</button>
-                  )}
-                  {nameCheck?.status === "selected" && <p className="saved">Name selected: {nameCheck.guest.name}</p>}
-                  {nameCheck?.status === "not-found" && <p className="hint">No exact match. We’ll use the name you typed.</p>}
-                  {nameCheck?.status === "unavailable" && <>
-                    <p className="hint">Couldn’t check the guest list. Try again or use your typed name.</p>
-                    <button type="button" className="secondary w-full" onClick={() => setNameCheck({ status: "typed" })}>Use the name I typed</button>
-                  </>}
-                </div>
-                {name.trim() && (!nameCheck || nameCheck.status === "unavailable") && (
-                  <button type="button" className="quiet" disabled={checkingName || restoredFor !== draftKey} onClick={checkName}>{nameCheck ? "Try again" : "Check guest list"}</button>
-                )}
-                <button type="submit" disabled={checkingName || restoredFor !== draftKey || nameCheck?.status === "unavailable"} className={`primary w-full ${styles.action}`}>Review contribution</button>
-              </section>
-            </form>
-          </>
+            {error ? <p id="amount-error" className="error" role="alert">{error}</p> : <p id="amount-hint" className="hint">Any positive amount is welcome.</p>}
+            <label htmlFor="guest-name">Your name <span className={styles.optional}>(optional)</span></label>
+            <input id="guest-name" placeholder="Leave blank to stay anonymous" value={name} maxLength={100} disabled={saving} autoComplete="name" aria-describedby="guest-name-hint" onChange={e => editName(e.target.value)} onKeyDown={e => { if (e.key === "Enter" && name.trim()) { e.preventDefault(); if (!nameCheck || nameCheck.status === "unavailable") void checkName(); } }} />
+            <p id="guest-name-hint" className="hint">Select an exact match, use your typed name, or leave it blank.</p>
+            <div className={styles.nameStatus} aria-live="polite">
+              {checkingName && <p className="hint">Checking the guest list…</p>}
+              {nameCheck?.status === "found" && <button ref={matchButton} type="button" aria-label={`Select ${nameCheck.guest.name}`} className="studio-row match-row" onClick={() => setNameCheck({ ...nameCheck, status: "selected" })}><strong>{nameCheck.guest.name}</strong><span>Select</span></button>}
+              {nameCheck?.status === "selected" && <p className="saved">Name selected: {nameCheck.guest.name}</p>}
+              {nameCheck?.status === "not-found" && <p className="hint">No exact match. We’ll use the name you typed.</p>}
+              {nameCheck?.status === "unavailable" && <>
+                <p className="hint">Couldn’t check the guest list. Try again or use your typed name.</p>
+                <button type="button" className="secondary w-full" onClick={() => setNameCheck({ status: "typed" })}>Use the name I typed</button>
+              </>}
+            </div>
+            {name.trim() && <div className={styles.nameActions}>
+              {(!nameCheck || nameCheck.status === "unavailable") && <button type="button" className="quiet" disabled={checkingName || saving} onClick={checkName}>{nameCheck ? "Try again" : "Check guest list"}</button>}
+              <button type="button" className="quiet" disabled={saving} onClick={() => editName("")}>Continue anonymously</button>
+            </div>}
+            <footer className={styles.submit}>
+              <button type="submit" disabled={checkingName || saving || restoredFor !== draftKey || nameCheck?.status === "unavailable"} className="primary w-full">{saving ? "Sending demo gift…" : value === null ? "Send demo gift" : `Send ${formatAmount(value)} demo gift`}</button>
+              <p className="hint">Simulation only. No money will move.</p>
+            </footer>
+          </form>
         ) : gift && (
-          <section className={`sheet ${styles.summary}`} aria-labelledby="guest-step">
-            <p className="eyebrow">Sample contribution</p>
-            <h1 ref={heading} id="guest-step" tabIndex={-1}>{stage === "review" ? "Review your gift" : "Shagun sent!"}</h1>
-            {stage === "thanks" && thankYouLines(gift.language).map(lang => <p key={lang} className="sub" lang={lang}>{thankYous[lang]}</p>)}
-            <dl>
-              <div><dt>For</dt><dd>{gift.wish.name}</dd></div>
-              <div><dt>Amount</dt><dd>{formatAmount(gift.paise)}</dd></div>
-              <div><dt>From</dt><dd>{gift.name || "Anonymous"}</dd></div>
-            </dl>
-            {stage === "review" ? <>
-              <p className="hint">This is a simulation. It won’t open a UPI app or transfer money.</p>
+          <section className={styles.receipt} aria-labelledby="guest-step">
+            {stage === "thanks" && <span className={styles.seal} aria-hidden="true">✓</span>}
+            <p className="eyebrow">{stage === "retry" ? "Your envelope" : "Shagun sent"}</p>
+            {stage === "thanks" ? <>
+              <h1 ref={heading} id="guest-step" tabIndex={-1} lang={gift.language}>{thankYous[gift.language]}</h1>
+              {gift.language !== "en" && <p className={styles.translation} lang="en">{thankYous.en}</p>}
+              <p className="hint">{sample ? "Your sample gift is complete." : "Your demo gift is recorded."}</p>
+            </> : <h1 ref={heading} id="guest-step" tabIndex={-1}>Confirm your gift</h1>}
+            <div className={`sheet ${styles.receiptCard}`}>
+              <p className="eyebrow">Demo gift summary</p>
+              <div><strong>{gift.wish.name}</strong><b>{formatAmount(gift.paise)}</b></div>
+              <p>From {gift.name || "Anonymous"}</p>
+            </div>
+            {stage === "retry" ? <>
               {saveError && <p className="error" role="alert">{saveError}</p>}
-              <button type="button" className="primary w-full" onClick={simulate} disabled={saving}>{saving ? "Saving demo gift…" : "Simulate UPI payment"}</button>
-              <button type="button" className={`quiet w-full ${styles.action}`} disabled={saving || !!submissionKey.current} onClick={() => { setSaveError(""); nextFocus.current = "amount"; setStage("wishlist"); }}>Edit details</button>
+              <button type="button" className="primary w-full" onClick={() => { void simulate(gift); }} disabled={saving}>{saving ? "Checking demo gift…" : "Retry demo gift"}</button>
+              {!submissionKey.current && <button type="button" className="quiet w-full" onClick={() => { setSaveError(""); nextFocus.current = "title"; setStage("envelope"); }}>Edit details</button>}
             </> : <>
-              <p className="hint">{sample ? "Demo complete. No money moved and nothing was saved to a server." : "Saved to the couple’s private demo ledger. No money moved."}</p>
-              <button type="button" className="primary w-full" onClick={startOver}>Back to wishlist</button>
+              <p className="hint">No money was transferred.</p>
+              <button type="button" className="secondary w-full" onClick={startOver}>Back to wishlist</button>
             </>}
           </section>
         )}

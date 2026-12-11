@@ -50,7 +50,7 @@ export function thankYouLines(language: ThankYouLanguage): readonly ThankYouLang
   return language === defaultThankYouLanguage ? ["en"] : [language, "en"];
 }
 
-export type GiftDraft = { wishId: string; amount: string; name: string };
+export type GiftDraft = { wishId: string; amount: string; name: string; open?: boolean };
 
 export function readGiftDraft(raw: string | null): GiftDraft | null {
   if (!raw) return null;
@@ -59,7 +59,7 @@ export function readGiftDraft(raw: string | null): GiftDraft | null {
     if (!draft || typeof draft.wishId !== "string" || !/^[A-Za-z0-9_-]{1,100}$/.test(draft.wishId)
       || typeof draft.amount !== "string" || draft.amount.length > 10
       || typeof draft.name !== "string" || draft.name.length > 100) return null;
-    return { wishId: draft.wishId, amount: draft.amount, name: draft.name };
+    return { wishId: draft.wishId, amount: draft.amount, name: draft.name, ...(typeof draft.open === "boolean" ? { open: draft.open } : {}) };
   } catch {
     return null;
   }
