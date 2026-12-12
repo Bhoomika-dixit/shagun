@@ -58,6 +58,8 @@ h1 { overflow-wrap:anywhere; }
 .studio-login .wedding-banner h1 { font-size:clamp(1.85rem, 7vw, 2.45rem); }
 .studio-heading { margin:0 0 1.15rem; }
 .studio-heading h1 { font-size:clamp(2rem, 8vw, 3.2rem); margin:.45rem 0 .75rem; }
+.studio-title-row { display:flex; align-items:center; justify-content:space-between; gap:1rem; }
+.studio-add-wish { display:grid; place-items:center; width:2.75rem; flex:none; margin:0; padding:0; font-size:1.6rem; line-height:1; }
 .studio-row { width:100%; text-align:left; display:flex; align-items:center; gap:.7rem; min-height:3.95rem; border:1px solid var(--line); background:var(--white); color:var(--ink); border-radius:1rem; padding:.62rem .8rem; overflow-wrap:anywhere; list-style:none; }
 .studio-row:hover { border-color:#c9a4b2; background:#fff8fa; }
 .studio-row strong,.studio-row small { display:block; }

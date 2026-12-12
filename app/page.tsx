@@ -41,6 +41,7 @@ export default function HostPage() {
   const [needsRepair, setNeedsRepair] = useState(false);
   const [setupSaved, setSetupSaved] = useState(false);
   const pendingFocus = useRef<string | null>(null);
+  const returnHomeAfterSave = useRef(false);
   const hostId = session?.user.id;
 
   useEffect(() => {
@@ -68,6 +69,7 @@ export default function HostPage() {
       setConflict(false);
       setNeedsRepair(false);
       setView("home");
+      returnHomeAfterSave.current = false;
       try {
         const { data, error } = await supabase.from("host_setups").select("setup,revision").eq("host_id", hostId).maybeSingle();
         if (error) throw error;
@@ -99,6 +101,7 @@ export default function HostPage() {
   }, [draft, expanded, view]);
 
   function navigate(next: HostView) {
+    returnHomeAfterSave.current = false;
     setExpanded(null);
     setGuestQuery("");
     setSaved("");
@@ -137,6 +140,7 @@ export default function HostPage() {
     } catch { setDraft(demoDraft); }
     setDirty(false);
     setView("home");
+    returnHomeAfterSave.current = false;
     setNeedsRepair(false);
     setDemo(true);
   }
@@ -165,6 +169,7 @@ export default function HostPage() {
   async function save(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (busy || conflict || (!demo && (checking || loadFailed || loadedHost !== hostId))) return;
+    if (view === "wishes") returnHomeAfterSave.current = true;
     setSaved("");
     setError("");
     const result = validateDraft(draft);
@@ -200,7 +205,12 @@ export default function HostPage() {
       setDirty(false);
       setNeedsRepair(false);
       setSetupSaved(true);
-      setSaved(demo ? "Sample setup saved in this browser." : "Wedding setup saved.");
+      if (returnHomeAfterSave.current) {
+        navigate("home");
+        setSaved("Wishlist saved.");
+      } else {
+        setSaved(demo ? "Sample setup saved in this browser." : "Wedding setup saved.");
+      }
     } catch { setError("Couldn’t save your setup. Your edits are still here. Try again."); }
     finally { setBusy(false); }
   }
@@ -283,6 +293,7 @@ export default function HostPage() {
             <p className="eyebrow">{demo ? "Sample mode" : "Your wedding"}</p>
             <h1 id="studio-title" tabIndex={-1}>{draft.couple.trim() || "Set up your wedding"}</h1>
             {dirty && <p className="hint">You have unsaved edits. Open a setup section to save them.</p>}
+            <p role="status" className={saved ? "saved" : "sr-only"}>{saved}</p>
           </div>}
           {!demo && supabase && hostId && (view === "home" || view === "share") && (
             <GuestLinkPanel key={hostId} client={supabase} hostId={hostId} compact={view === "home"} onOpen={() => navigate("share")}
@@ -305,7 +316,13 @@ export default function HostPage() {
           {showEditor && <>
             <div className="studio-heading">
               <p className="eyebrow">Wedding setup</p>
-              <h1 id="studio-title" tabIndex={-1}>{title}</h1>
+              <div className="studio-title-row">
+                <h1 id="studio-title" tabIndex={-1}>{title}</h1>
+                {view === "wishes" && <button type="button" className="secondary studio-add-wish"
+                  aria-label="Add a wish" onClick={addWish} disabled={busy || draft.wishes.length >= 50}>
+                  <span aria-hidden="true">+</span>
+                </button>}
+              </div>
             </div>
             <form onSubmit={save} noValidate>
               <fieldset disabled={busy}>
@@ -336,7 +353,7 @@ export default function HostPage() {
                 </>}
                 {view === "wishes" && <>
                   <p className="hint">Guests can contribute any amount. The goal isn’t a minimum.</p>
-                  {!draft.wishes.length && <p className="hint">Add your first wish to share your invitation.</p>}
+                  {!draft.wishes.length && <p className="hint">Tap + to add your first wish.</p>}
                   {draft.wishes.map((wish, index) => <details open={expanded === wish.id} key={wish.id} className="studio-details">
                     <summary className="studio-row" onClick={e => {e.preventDefault(); setExpanded(expanded === wish.id ? null : wish.id);}}>
                       <span className="studio-icon" aria-hidden="true">♡</span>
@@ -351,7 +368,6 @@ export default function HostPage() {
                       <button aria-label={`Remove wish ${index+1}`} type="button" className="quiet" onClick={() => edit(d => ({...d,wishes:d.wishes.filter(w=>w.id!==wish.id)}))}>Remove wish</button>
                     </div>
                   </details>)}
-                  <button type="button" className="secondary w-full" onClick={addWish} disabled={draft.wishes.length >= 50}>Add a wish</button>
                 </>}
                 {view === "upi" && <>
                   <p className="hint">Optional while gifts are simulated.</p>
