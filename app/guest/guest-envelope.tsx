@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { defaultThankYouLanguage, formatAmount, parseAmount, readGiftAttempt, readGiftDraft, readGuestNameMatch, thankYous, type Gift, type GiftAttempt, type GiftDraft, type GuestNameMatch, type PublicWedding } from "./guest-model";
+import { openTestCheckout, testRequest, type TestOrder } from "./razorpay-checkout";
 import styles from "./guest.module.css";
 
 type Stage = "wishlist" | "envelope" | "retry" | "thanks";
@@ -11,8 +12,8 @@ type NameCheck =
 
 const emptyWishes: PublicWedding["wishes"] = [];
 
-export default function GuestEnvelope({ wedding, linkToken, inactive }: {
-  wedding: PublicWedding | null; linkToken?: string; inactive?: ReactNode;
+export default function GuestEnvelope({ wedding, linkToken, inactive, testCheckout = false }: {
+  wedding: PublicWedding | null; linkToken?: string; inactive?: ReactNode; testCheckout?: boolean;
 }) {
   const wishes = wedding?.wishes ?? emptyWishes;
   const sample = !linkToken;
@@ -37,7 +38,10 @@ export default function GuestEnvelope({ wedding, linkToken, inactive }: {
   const [rejected, setRejected] = useState(false);
   const [saveError, setSaveError] = useState("");
   const [restoredFor, setRestoredFor] = useState<string | null>(null);
-  const storageKey = linkToken ? `shagun.gift-attempt.v1:${linkToken.toLowerCase()}` : null;
+  const [checkoutStarted, setCheckoutStarted] = useState(false);
+  const openedKey = testCheckout ? `shagun.test-checkout-opened.v1:${linkToken?.toLowerCase() ?? "sample"}` : null;
+  const storageKey = testCheckout ? `shagun.test-gift-attempt.v1:${linkToken?.toLowerCase() ?? "sample"}`
+    : linkToken ? `shagun.gift-attempt.v1:${linkToken.toLowerCase()}` : null;
   const draftKey = `shagun.gift-draft.v1:${linkToken?.toLowerCase() ?? "sample"}`;
 
   useEffect(() => {
@@ -45,10 +49,13 @@ export default function GuestEnvelope({ wedding, linkToken, inactive }: {
       const saved = storageKey ? readGiftAttempt(sessionStorage.getItem(storageKey)) : null;
       if (saved) {
         submissionKey.current = saved.key;
+        setCheckoutStarted(!!openedKey && sessionStorage.getItem(openedKey) === saved.key);
         setGift(saved.gift);
         nextFocus.current = "title";
         setStage(saved.phase === "confirmed" ? "thanks" : "retry");
-        if (saved.phase === "pending") setSaveError("Confirm this earlier gift before starting a new one. Retrying won’t count it twice.");
+        if (saved.phase === "pending") setSaveError(testCheckout
+          ? "Check this payment or reopen the same Razorpay test order."
+          : "Confirm this earlier gift before starting a new one. Retrying won’t count it twice.");
         else sessionStorage.removeItem(draftKey);
       } else if (wishes.length) {
         const previous = readGiftDraft(sessionStorage.getItem(draftKey));
@@ -62,7 +69,7 @@ export default function GuestEnvelope({ wedding, linkToken, inactive }: {
       }
     } catch { /* The form and in-memory retry still work if storage is blocked. */ }
     setRestoredFor(draftKey);
-  }, [draftKey, storageKey, wishes]);
+  }, [draftKey, openedKey, storageKey, testCheckout, wishes]);
 
   function updateDraft(change: Partial<GiftDraft>) {
     const next = { ...draft, ...change };
@@ -83,7 +90,8 @@ export default function GuestEnvelope({ wedding, linkToken, inactive }: {
 
   function clearAttempt() {
     submissionKey.current = null;
-    try { if (storageKey) sessionStorage.removeItem(storageKey); } catch { /* Storage may be blocked. */ }
+    setCheckoutStarted(false);
+    try { if (storageKey) sessionStorage.removeItem(storageKey); if (openedKey) sessionStorage.removeItem(openedKey); } catch { /* Storage may be blocked. */ }
   }
 
   useEffect(() => {
@@ -168,6 +176,11 @@ export default function GuestEnvelope({ wedding, linkToken, inactive }: {
       amountInput.current?.focus();
       return;
     }
+    if (testCheckout && paise < 100) {
+      setError("Enter at least ₹1 to use Razorpay test checkout.");
+      amountInput.current?.focus();
+      return;
+    }
     setError("");
     let checked = nameCheck;
     if (name.trim() && !checked) {
@@ -180,11 +193,64 @@ export default function GuestEnvelope({ wedding, linkToken, inactive }: {
     }
     if (checked?.status === "unavailable") return;
     const matched = checked?.status === "selected" ? checked.guest : null;
-    await simulate({
+    const nextGift: Gift = {
       wish, paise,
       name: matched?.name ?? name.trim().slice(0, 100),
       language: matched?.language ?? defaultThankYouLanguage,
-    });
+    };
+    if (testCheckout) await payWithRazorpay(nextGift, true);
+    else await simulate(nextGift);
+  }
+
+  async function payWithRazorpay(nextGift: Gift, open: boolean) {
+    if (submitted.current) return;
+    submitted.current = true;
+    setGift(nextGift);
+    setSaving(true);
+    setSaveError("");
+    const attemptId = submissionKey.current ??= crypto.randomUUID();
+    remember({ key: attemptId, gift: nextGift, phase: "pending" });
+    const finish = () => {
+      remember({ key: attemptId, gift: nextGift, phase: "confirmed" });
+      clearDraft();
+      setSaveError("");
+      nextFocus.current = "title";
+      setStage("thanks");
+    };
+    const pending = (message: string) => {
+      nextFocus.current = "title";
+      setStage("retry");
+      setSaveError(message);
+    };
+    try {
+      const prior = await testRequest<{ captured: boolean; orderReady: boolean }>("verify", { attemptId });
+      if (prior.captured) { finish(); return; }
+      if (!open) {
+        pending("No completed test payment yet. You can reopen Razorpay or check again.");
+        return;
+      }
+      const order = await testRequest<TestOrder>("order", {
+        attemptId, linkToken, wishId: nextGift.wish.id, amount: nextGift.paise, name: nextGift.name,
+      });
+      if (order.captured) { finish(); return; }
+      if (order.amount !== nextGift.paise) throw new Error("The test amount didn’t match.");
+      setCheckoutStarted(true);
+      try { if (openedKey) sessionStorage.setItem(openedKey, attemptId); } catch { /* In-memory recovery still works. */ }
+      const result = await openTestCheckout(order, "Wedding gift · test mode");
+      const confirmed = await testRequest<{ captured: boolean }>("verify", result ? {
+        attemptId, paymentId: result.razorpay_payment_id,
+        orderId: result.razorpay_order_id, signature: result.razorpay_signature,
+      } : { attemptId });
+      if (confirmed.captured) finish();
+      else pending(result
+        ? "Razorpay is still confirming the test payment. Check its status before paying again."
+        : "Checkout closed. No completed test payment was found.");
+    } catch (error) {
+      pending(error instanceof Error ? error.message : "Couldn’t check this test payment.");
+    } finally {
+      submitted.current = false;
+      setSaving(false);
+    }
   }
 
   async function simulate(gift: Gift) {
@@ -267,7 +333,7 @@ export default function GuestEnvelope({ wedding, linkToken, inactive }: {
       <header className="top"><div className="shell top-inner">
         {stage === "envelope" ? <button type="button" className="back-link" disabled={checkingName || saving} onClick={backToWishlist}><span aria-hidden="true">‹</span> Wishlist</button>
           : <span className="brand"><span aria-hidden="true">✦</span> shagun.</span>}
-        <span className="badge">{sample ? "Sample wedding" : "Guest"}</span>
+        <span className="badge">{testCheckout ? "Razorpay test mode" : sample ? "Sample wedding" : "Guest"}</span>
       </div></header>
       <main className={`shell ${styles.main}`}>
         {stage === "wishlist" ? <>
@@ -302,7 +368,7 @@ export default function GuestEnvelope({ wedding, linkToken, inactive }: {
               {["501", "1001"].map(n => <button key={n} type="button" aria-pressed={amount === n} disabled={checkingName || saving} onClick={() => { updateDraft({amount:n}); setError(""); }}>{formatAmount(Number(n) * 100)}</button>)}
               <button type="button" disabled={checkingName || saving} onClick={() => { amountInput.current?.focus(); amountInput.current?.select(); }}>Custom amount</button>
             </div>
-            {error ? <p id="amount-error" className="error" role="alert">{error}</p> : <p id="amount-hint" className="hint">Any positive amount is welcome.</p>}
+            {error ? <p id="amount-error" className="error" role="alert">{error}</p> : <p id="amount-hint" className="hint">{testCheckout ? "Minimum test amount: ₹1." : "Any positive amount is welcome."}</p>}
             <label htmlFor="guest-name">Your name <span className={styles.optional}>(optional)</span></label>
             <input id="guest-name" placeholder="Leave blank to stay anonymous" value={name} maxLength={100} disabled={saving} autoComplete="name" aria-describedby="guest-name-hint" onChange={e => editName(e.target.value)} onKeyDown={e => { if (e.key === "Enter" && name.trim()) { e.preventDefault(); if (!nameCheck || nameCheck.status === "unavailable") void checkName(); } }} />
             <p id="guest-name-hint" className="hint">Select an exact match, use your typed name, or leave it blank.</p>
@@ -321,30 +387,40 @@ export default function GuestEnvelope({ wedding, linkToken, inactive }: {
               <button type="button" className="quiet" disabled={saving} onClick={() => editName("")}>Continue anonymously</button>
             </div>}
             <footer className={styles.submit}>
-              <button type="submit" disabled={checkingName || saving || restoredFor !== draftKey || nameCheck?.status === "unavailable"} className="primary w-full">{saving ? "Sending demo gift…" : value === null ? "Send demo gift" : `Send ${formatAmount(value)} demo gift`}</button>
-              <p className="hint">Simulation only. No money will move.</p>
+              <button type="submit" disabled={checkingName || saving || restoredFor !== draftKey || nameCheck?.status === "unavailable"} className="primary w-full">{testCheckout
+                ? (saving ? "Opening Razorpay…" : value === null ? "Pay with Razorpay (test)" : `Pay ${formatAmount(value)} with Razorpay`)
+                : (saving ? "Sending demo gift…" : value === null ? "Send demo gift" : `Send ${formatAmount(value)} demo gift`)}</button>
+              <p className="hint">{testCheckout ? "Test mode. Use only Razorpay test details. No real money moves." : "Simulation only. No money will move."}</p>
             </footer>
           </form>
         ) : gift && (
           <section className={styles.receipt} aria-labelledby="guest-step">
             {stage === "thanks" && <span className={styles.seal} aria-hidden="true">✓</span>}
-            <p className="eyebrow">{stage === "retry" ? "Your envelope" : "Shagun sent"}</p>
+            <p className="eyebrow">{stage === "retry" ? "Your envelope" : testCheckout ? "Test payment complete" : "Shagun sent"}</p>
             {stage === "thanks" ? <>
               <h1 ref={heading} id="guest-step" tabIndex={-1} lang={gift.language}>{thankYous[gift.language]}</h1>
               {gift.language !== "en" && <p className={styles.translation} lang="en">{thankYous.en}</p>}
-              <p className="hint">{sample ? "Your sample gift is complete." : "Your demo gift is recorded."}</p>
-            </> : <h1 ref={heading} id="guest-step" tabIndex={-1}>Confirm your gift</h1>}
+              <p className="hint">{testCheckout ? "Razorpay verified your test payment." : sample ? "Your sample gift is complete." : "Your demo gift is recorded."}</p>
+            </> : <h1 ref={heading} id="guest-step" tabIndex={-1}>{testCheckout ? "Check your test payment" : "Confirm your gift"}</h1>}
             <div className={`sheet ${styles.receiptCard}`}>
-              <p className="eyebrow">Demo gift summary</p>
+              <p className="eyebrow">{testCheckout ? "Test gift summary" : "Demo gift summary"}</p>
               <div><strong>{gift.wish.name}</strong><b>{formatAmount(gift.paise)}</b></div>
               <p>From {gift.name || "Anonymous"}</p>
             </div>
             {stage === "retry" ? <>
               {saveError && <p className="error" role="alert">{saveError}</p>}
+              {testCheckout ? <>
+                <button type="button" className="primary w-full" onClick={() => { void payWithRazorpay(gift, false); }} disabled={saving}>{saving ? "Checking with Razorpay…" : "Check payment status"}</button>
+                <button type="button" className="secondary w-full" onClick={() => { void payWithRazorpay(gift, true); }} disabled={saving || !wish}>Open Razorpay checkout</button>
+                {!checkoutStarted && wish && <button type="button" className="quiet w-full" disabled={saving} onClick={() => {
+                  clearAttempt(); setSaveError(""); nextFocus.current = "title"; setStage("envelope");
+                }}>Edit or restart test payment</button>}
+              </> : <>
               {!rejected && <button type="button" className="primary w-full" onClick={() => { void simulate(gift); }} disabled={saving}>{saving ? "Checking demo gift…" : "Retry demo gift"}</button>}
               {rejected && (wish
                 ? <button type="button" className="quiet w-full" onClick={() => { setSaveError(""); nextFocus.current = "title"; setStage("envelope"); }}>Edit details</button>
                 : <button type="button" className="quiet w-full" onClick={startOver}>Close</button>)}
+              </>}
             </> : <>
               <p className="hint">No money was transferred.</p>
               <button type="button" className="secondary w-full" onClick={startOver}>{wish ? "Back to wishlist" : "Close"}</button>

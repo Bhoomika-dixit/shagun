@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import GuestEnvelope from "./guest-envelope";
+import { validTestKey } from "../api/razorpay-test/[action]/payment-model";
 import { isGuestToken, publicDemo, toPublicWedding } from "./guest-model";
 
 export const metadata: Metadata = {
@@ -19,7 +20,10 @@ function LinkMessage({ unavailable = false }: { unavailable?: boolean }) {
 
 export default async function GuestPage({ searchParams }: { searchParams: Promise<{ w?: string | string[] }> }) {
   const { w } = await searchParams;
-  if (w === undefined) return <GuestEnvelope wedding={publicDemo} />;
+  const testCheckout = validTestKey(process.env.RAZORPAY_TEST_KEY_ID)
+    && !!process.env.RAZORPAY_TEST_KEY_SECRET && !!process.env.SHAGUN_PAYMENT_SUPABASE_SECRET
+    && !!process.env.NEXT_PUBLIC_SUPABASE_URL;
+  if (w === undefined) return <GuestEnvelope testCheckout={testCheckout} wedding={publicDemo} />;
   if (!isGuestToken(w)) return <LinkMessage />;
 
   const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
@@ -37,9 +41,9 @@ export default async function GuestPage({ searchParams }: { searchParams: Promis
     });
     if (!response.ok) return <LinkMessage unavailable />;
     const data: unknown = await response.json();
-    if (data === null) return <GuestEnvelope key={w} wedding={null} linkToken={w} inactive={<LinkMessage />} />;
+    if (data === null) return <GuestEnvelope testCheckout={testCheckout} key={w} wedding={null} linkToken={w} inactive={<LinkMessage />} />;
     const wedding = toPublicWedding(data);
-    return wedding ? <GuestEnvelope key={w} wedding={wedding} linkToken={w} /> : <LinkMessage unavailable />;
+    return wedding ? <GuestEnvelope testCheckout={testCheckout} key={w} wedding={wedding} linkToken={w} /> : <LinkMessage unavailable />;
   } catch {
     return <LinkMessage unavailable />;
   }
