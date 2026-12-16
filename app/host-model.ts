@@ -2,9 +2,9 @@ export const languages = { en: "English", hi: "Hindi", kn: "Kannada", gu: "Gujar
 export type Language = keyof typeof languages;
 export type Guest = { id: string; name: string; language: Language | "" };
 export type Wish = { id: string; name: string; target: string };
-export type HostDraft = { couple: string; upi: string; guests: Guest[]; wishes: Wish[] };
+export type HostDraft = { couple: string; upi: string; directUpi?: boolean; guests: Guest[]; wishes: Wish[] };
 export type HostSetup = {
-  couple: string; upi: string; guests: Guest[];
+  couple: string; upi: string; directUpi?: boolean; guests: Guest[];
   wishes: { id: string; name: string; targetPaise: number }[];
 };
 
@@ -49,7 +49,7 @@ export function readHostSetup(value: unknown): { draft: HostDraft; needsRepair: 
   }
 
   return {
-    draft: toDraft({ couple, upi, guests, wishes }),
+    draft: toDraft({ couple, upi, guests, wishes, ...(setup.directUpi === true && upi ? { directUpi: true } : {}) }),
     needsRepair: normalized || guests.length !== setup.guests?.length ||
       wishes.length !== setup.wishes?.length || !Array.isArray(setup.guests) || !Array.isArray(setup.wishes),
   };
@@ -76,8 +76,9 @@ export function validateDraft(draft: HostDraft): { data: HostSetup } | { error: 
     const [rupees, fraction = ""] = amount.split(".");
     wishes.push({ id: wish.id, name, targetPaise: Number(rupees) * 100 + Number(fraction.padEnd(2, "0")) });
   }
+  if (draft.directUpi && !upi) return { error: "Enter a UPI ID before enabling direct gifts.", field: "upi" };
   if (upi && (upi.length > 100 || !/^[a-z0-9._-]+@[a-z0-9][a-z0-9.-]*$/i.test(upi))) {
     return { error: "Enter a UPI ID like name@provider, or leave it blank for now.", field: "upi" };
   }
-  return { data: { couple, upi, guests, wishes } };
+  return { data: { couple, upi, guests, wishes, ...(draft.directUpi === true ? { directUpi: true } : {}) } };
 }

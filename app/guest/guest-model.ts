@@ -1,5 +1,5 @@
 export type PublicWish = { id: string; name: string; targetPaise: number; note?: string };
-export type PublicWedding = { couple: string; wishes: readonly PublicWish[] };
+export type PublicWedding = { couple: string; wishes: readonly PublicWish[]; directUpi?: string };
 
 export function isGuestToken(value: unknown): value is string {
   return typeof value === "string" && /^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/i.test(value);
@@ -15,7 +15,8 @@ export function toPublicWedding(data: unknown): PublicWedding | null {
         !Number.isSafeInteger(item.targetPaise) || item.targetPaise < 1 || item.targetPaise > 999999999) return null;
     wishes.push({ id: item.id, name: item.name, targetPaise: item.targetPaise });
   }
-  return { couple: data.couple, wishes };
+  const directUpi = "directUpi" in data && isUpiId(data.directUpi) ? data.directUpi : undefined;
+  return { couple: data.couple, wishes, ...(directUpi ? { directUpi } : {}) };
 }
 
 export const publicDemo = {
@@ -66,7 +67,7 @@ export function readGiftDraft(raw: string | null): GiftDraft | null {
 }
 
 export type Gift = { wish: PublicWish; paise: number; name: string; language: ThankYouLanguage };
-export type GiftAttempt = { key: string; gift: Gift; phase: "pending" | "confirmed" };
+export type GiftAttempt = { key: string; gift: Gift; phase: "pending" | "confirmed"; method?: "upi"; reference?: string };
 
 export function readGiftAttempt(raw: string | null): GiftAttempt | null {
   if (!raw) return null;
@@ -80,6 +81,9 @@ export function readGiftAttempt(raw: string | null): GiftAttempt | null {
       || !Number.isInteger(gift.paise) || gift.paise < 1 || gift.paise > 999999999
       || typeof gift.name !== "string" || gift.name.length > 100
       || !Object.prototype.hasOwnProperty.call(thankYous, gift.language)) return null;
+    if (attempt.method !== undefined && (attempt.method !== "upi" ||
+        (attempt.reference !== undefined && readUpiReference(attempt.reference) !== attempt.reference))) return null;
+    if (attempt.method === "upi" && attempt.phase === "confirmed" && !attempt.reference) return null;
     return attempt as GiftAttempt;
   } catch {
     return null;
@@ -96,3 +100,20 @@ export function parseAmount(input: string): number | null {
 
 const inr = new Intl.NumberFormat("en-IN", { style: "currency", currency: "INR", minimumFractionDigits: 0, maximumFractionDigits: 2 });
 export const formatAmount = (paise: number) => inr.format(paise / 100);
+
+export function isUpiId(value: unknown): value is string {
+  return typeof value === "string" && value.length <= 100 && /^[a-z0-9._-]+@[a-z0-9][a-z0-9.-]*$/i.test(value);
+}
+
+export function buildUpiLink(id: string, couple: string, paise: number): string | null {
+  if (!isUpiId(id) || !couple.trim() || couple.length > 100 ||
+      !Number.isInteger(paise) || paise < 1 || paise > 999999999) return null;
+  const amount = `${Math.floor(paise / 100)}.${String(paise % 100).padStart(2, "0")}`;
+  const params: Record<string, string> = { pa: id, pn: couple, am: amount, cu: "INR", tn: "Wedding shagun" };
+  return "upi://pay?" + Object.entries(params).map(([k, v]) => k + "=" + encodeURIComponent(v)).join("&");
+}
+
+export function readUpiReference(value: unknown): string | null {
+  const ref = typeof value === "string" ? value.trim().toUpperCase() : "";
+  return /^[A-Z0-9]{6,35}$/.test(ref) ? ref : null;
+}

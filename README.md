@@ -30,3 +30,20 @@ Start with `npm test`, `node --experimental-strip-types --test app/guest/guest-m
 Publishing an empty wishlist takes the guest link offline; publishing a nonempty list again reuses the same QR. A pending demo gift can be retried across refreshes in the same browser tab when session storage is available. If the link is paused, an already-recorded gift can still be confirmed in that tab. Demo gift writes are throttled per wedding. The original standalone mock remains in `index.html`, `app.js`, and `style.css`. Shagun does not verify UPI IDs or process real payments.
 
 Save the guest list and publish the wishlist to apply guest-name and language changes to the invite. A published invite can check one exact guest name at a time (ignoring case and extra whitespace), but never sends the full roster. Guests pick a match, use a typed name if unmatched, or leave the name blank. The host’s assigned language is shown first, followed by English; typed names and anonymous gifts get English only. Name selection is not identity verification, and hosted thank-yous are not payment receipts.
+
+
+### Direct UPI gifts (optional)
+
+Apply `direct-upi-schema.sql` after `shagun-review-fixes-schema.sql` in a staging database first.
+No existing invite or public sample exposes an account or accepts real payments by default.
+In Host Studio, opt in under **UPI details**, save, then **Publish wishlist changes**.
+Only people holding the published invite link can read the opted-in UPI ID; invite links can be forwarded.
+Turning off direct UPI and republishing, or pausing the invite, hides payment details on subsequent loads.
+A payment QR or ID an invite recipient already copied cannot be revoked by Shagun.
+
+Guests choose a wish and an amount, open a compatible UPI app or scan the separate payment QR,
+then report their payment reference. Money goes directly to the couple. Shagun never initiates
+a transfer on page load, and neither the app launch nor a guest report is proof of receipt. The
+host checks their own bank/UPI app for the exact reference and amount before marking a gift received.
+On phones without a compatible UPI handler, scan the QR from another device. The public sample
+and demo ledger remain simulations, separate from direct UPI gifts.

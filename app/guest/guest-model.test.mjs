@@ -75,3 +75,26 @@ test("validates the server match and accepts only supported languages", () => {
   assert.deepEqual(readGuestNameMatch({ name: "Maya Auntie", language: "kn", id: "ignored" }), { name: "Maya Auntie", language: "kn" });
   for (const invalid of [null, [], { name: "", language: "en" }, { name: "Maya Auntie", language: "xx" }]) assert.equal(readGuestNameMatch(invalid), null);
 });
+
+test("direct UPI links use the selected amount and encode the payee safely", async () => {
+  const { buildUpiLink, readUpiReference } = await import("./guest-model.ts");
+  const url = new URL(buildUpiLink("fictional@bank", "Ria & Sai", 50101));
+  assert.equal(url.protocol, "upi:");
+  assert.equal(url.host, "pay");
+  assert.equal(url.searchParams.get("pa"), "fictional@bank");
+  assert.equal(url.searchParams.get("pn"), "Ria & Sai");
+  assert.equal(url.searchParams.get("am"), "501.01");
+  assert.equal(url.searchParams.get("cu"), "INR");
+  assert.equal(buildUpiLink("bad@bank&am=1", "Ria & Sai", 100), null);
+  assert.equal(buildUpiLink("fictional@bank", "Ria & Sai", 0), null);
+  assert.equal(readUpiReference(" ab123456 "), "AB123456");
+  assert.equal(readUpiReference("ab 123"), null);
+});
+
+test("public projection keeps only an explicitly published and valid UPI ID", async () => {
+  const { toPublicWedding } = await import("./guest-model.ts");
+  const data = { couple: "Ria & Sai", wishes: [{id:"japan",name:"Japan",targetPaise:501}], upi:"private@bank" };
+  assert.equal(toPublicWedding(data).directUpi, undefined);
+  assert.equal(toPublicWedding({...data,directUpi:"invalid"}).directUpi, undefined);
+  assert.equal(toPublicWedding({...data,directUpi:"fictional@bank"}).directUpi, "fictional@bank");
+});

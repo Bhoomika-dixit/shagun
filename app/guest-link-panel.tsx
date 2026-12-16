@@ -122,7 +122,7 @@ export default function GuestLinkPanel({ client, hostId, compact, onOpen, couple
   return (
     <section aria-labelledby="studio-title">
       <div className="studio-heading"><p className="eyebrow">Share your invite</p><h1 id="studio-title" tabIndex={-1}>{link?.published ? "Your invite is live" : "Preview & share"}</h1></div>
-      <p className="sub">Guests see your wishlist and can check one exact name. The full guest list, ledger, and UPI details aren’t shared.</p>
+      <p className="sub">Guests see your wishlist and can check one exact name. The full guest list and ledger stay private. Your UPI ID is only shared if you opt in under UPI details and publish.</p>
       {loaded && <>
         {link?.published && !shareUrl && <p role="alert" className="error">The public Shagun address isn’t configured, so link and QR downloads are unavailable.</p>}
         {shareUrl && <>
