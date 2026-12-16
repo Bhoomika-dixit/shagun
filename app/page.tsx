@@ -1,5 +1,6 @@
 "use client";
 
+import UpiLedgerPanel from "./upi-ledger-panel";
 import DemoLedgerPanel from "./demo-ledger-panel";
 import GuestLinkPanel from "./guest-link-panel";
 
@@ -241,12 +242,12 @@ export default function HostPage() {
   const sections: { view: HostView; title: string; description: string; icon: string }[] = [
     {view:"wishes", title:"Wishlist", description:draft.wishes.length ? `${draft.wishes.length} ${draft.wishes.length === 1 ? "wish" : "wishes"}` : "Add a wish guests can contribute toward", icon:"♡"},
     {view:"guests", title:"Guest list", description:`${draft.guests.length} ${draft.guests.length === 1 ? "guest" : "guests"} · Optional languages`, icon:"☷"},
-    {view:"upi", title:"UPI details", description:draft.upi ? "Added · Demo only" : "Not added · Demo only", icon:"✦"},
+    {view:"upi", title:"UPI details", description:draft.directUpi ? "Direct gifts · publish changes to apply" : draft.upi ? "UPI ID saved privately" : "Optional · direct gifts", icon:"✦"},
   ];
   const actions = [
     ...sections,
     {view:"details" as const, title:"Wedding details", description:"Edit the couple’s names", icon:"◇"},
-    ...(!demo ? [{view:"ledger" as const, title:"Gift ledger", description:"Private demo contribution history", icon:"▤"}] : []),
+    ...(!demo ? [{view:"ledger" as const, title:"Gift ledger", description:"Private UPI and demo gift history", icon:"▤"}] : []),
   ];
   const title = actions.find(action => action.view === view)?.title;
 
@@ -370,13 +371,13 @@ export default function HostPage() {
                   </details>)}
                 </>}
                 {view === "upi" && <>
-                  <p className="hint">Optional while gifts are simulated.</p>
+                  <p className="hint">Guests can pay the couple directly after you enable and publish UPI gifts.</p>
                   <section className="sheet">
                     <label htmlFor="upi">Your UPI ID</label>
                     <input id="upi" autoCapitalize="none" spellCheck={false} placeholder="name@bank" value={draft.upi} maxLength={100} onChange={e => edit(d => ({...d,upi:e.target.value}))} />
-                    <p className="hint">This stays private in demo mode.</p>
+                    <label className="flex items-start gap-2"><input className="!w-auto" type="checkbox" checked={draft.directUpi === true} disabled={demo} onChange={e => edit(d => ({...d, directUpi:e.target.checked}))} /> Share this UPI ID with anyone who has your wedding invite</label>
+                    <p className="hint">Save UPI details, then publish the wishlist to apply. Guests pay you directly; Shagun does not verify the transfer.</p>
                   </section>
-                  <div className="publish-card"><strong>No real payments yet</strong><p className="hint">Saving a UPI ID won’t turn on payments.</p></div>
                 </>}
               </fieldset>
               {error && <p role="alert" className="error">{error}</p>}
@@ -384,7 +385,7 @@ export default function HostPage() {
               <button type="submit" className="primary w-full studio-save" disabled={busy || conflict}>{busy ? "Saving…" : `Save ${view === "wishes" ? "wishlist" : view === "guests" ? "guest list" : view === "upi" ? "UPI details" : "wedding details"}`}</button>
             </form>
           </>}
-          {view === "ledger" && !demo && supabase && <><h1 id="studio-title" tabIndex={-1}>Gift ledger</h1><DemoLedgerPanel client={supabase} /></>}
+          {view === "ledger" && !demo && supabase && <><h1 id="studio-title" tabIndex={-1}>Gift ledger</h1><UpiLedgerPanel key={hostId} client={supabase} /><DemoLedgerPanel key={hostId} client={supabase} /></>}
         </>}
       </main>
     </>
