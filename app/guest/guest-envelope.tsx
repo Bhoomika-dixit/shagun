@@ -1,10 +1,11 @@
 "use client";
 
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
-import { defaultThankYouLanguage, formatAmount, parseAmount, readGiftAttempt, readGiftDraft, readGuestNameMatch, thankYous, type Gift, type GiftAttempt, type GiftDraft, type GuestNameMatch, type PublicWedding } from "./guest-model";
+import UpiPayment from "./upi-payment";
+import { buildUpiLink, readUpiReference, defaultThankYouLanguage, formatAmount, parseAmount, readGiftAttempt, readGiftDraft, readGuestNameMatch, thankYous, type Gift, type GiftAttempt, type GiftDraft, type GuestNameMatch, type PublicWedding } from "./guest-model";
 import styles from "./guest.module.css";
 
-type Stage = "wishlist" | "envelope" | "retry" | "thanks";
+type Stage = "wishlist" | "envelope" | "retry" | "thanks" | "upi";
 type NameCheck =
   | { status: "found" | "selected"; guest: GuestNameMatch }
   | { status: "not-found" | "unavailable" | "typed" };
@@ -27,6 +28,8 @@ export default function GuestEnvelope({ wedding, linkToken, inactive }: {
   const nameRequest = useRef<AbortController | null>(null);
   const matchButton = useRef<HTMLButtonElement>(null);
   const [error, setError] = useState("");
+  const [upiReference, setUpiReference] = useState("");
+  const [giftMethod, setGiftMethod] = useState<"upi" | "demo">("demo");
   const [gift, setGift] = useState<Gift | null>(null);
   const nextFocus = useRef<"title" | "amount" | null>(null);
   const heading = useRef<HTMLHeadingElement>(null);
@@ -46,10 +49,13 @@ export default function GuestEnvelope({ wedding, linkToken, inactive }: {
       if (saved) {
         submissionKey.current = saved.key;
         setGift(saved.gift);
+        if (saved.method === "upi" && saved.phase === "pending") setDraft({ wishId: saved.gift.wish.id, name:saved.gift.name, amount:String(saved.gift.paise / 100), open:true });
         nextFocus.current = "title";
-        setStage(saved.phase === "confirmed" ? "thanks" : "retry");
-        if (saved.phase === "pending") setSaveError("Confirm this earlier gift before starting a new one. Retrying won’t count it twice.");
-        else sessionStorage.removeItem(draftKey);
+        setGiftMethod(saved.method ?? "demo");
+        setUpiReference(saved.reference ?? "");
+        setStage(saved.phase === "confirmed" ? "thanks" : saved.method === "upi" ? "upi" : "retry");
+        if (saved.phase === "pending" && saved.method !== "upi") setSaveError("Confirm this earlier gift before starting a new one. Retrying won’t count it twice.");
+        else if (saved.phase === "confirmed") sessionStorage.removeItem(draftKey);
       } else if (wishes.length) {
         const previous = readGiftDraft(sessionStorage.getItem(draftKey));
         if (previous) {
@@ -180,11 +186,21 @@ export default function GuestEnvelope({ wedding, linkToken, inactive }: {
     }
     if (checked?.status === "unavailable") return;
     const matched = checked?.status === "selected" ? checked.guest : null;
-    await simulate({
+    const selectedGift: Gift = {
       wish, paise,
       name: matched?.name ?? name.trim().slice(0, 100),
       language: matched?.language ?? defaultThankYouLanguage,
-    });
+    };
+    if (linkToken && wedding?.directUpi) {
+      submissionKey.current = crypto.randomUUID();
+      setGift(selectedGift);
+      setGiftMethod("upi");
+      setUpiReference("");
+      setSaveError("");
+      remember({ key: submissionKey.current, gift: selectedGift, phase: "pending", method: "upi" });
+      nextFocus.current = "title";
+      setStage("upi");
+    } else await simulate(selectedGift);
   }
 
   async function simulate(gift: Gift) {
@@ -246,10 +262,50 @@ export default function GuestEnvelope({ wedding, linkToken, inactive }: {
     }
   }
 
+  async function reportUpi(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!gift || !linkToken || submitted.current || !submissionKey.current) return;
+    const reference = readUpiReference(upiReference);
+    if (!reference) { setSaveError("Enter the transaction reference from your UPI app (letters or numbers)."); return; }
+    const attempt: GiftAttempt = { key: submissionKey.current, gift, phase: "pending", method: "upi", reference };
+    setSaveError("");
+    submitted.current = true;
+    setSaving(true);
+    remember(attempt);
+    try {
+      const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
+      const key = process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY;
+      if (!url || !key?.startsWith("sb_publishable_")) throw new Error("Unavailable");
+      const response = await fetch(new URL("/rest/v1/rpc/record_upi_report", url), {
+        method: "POST",
+        headers: { apikey: key, "Content-Type": "application/json" },
+        body: JSON.stringify({ link_token: linkToken, wish_key: gift.wish.id, gift_paise: gift.paise,
+          guest_name: gift.name || null, payment_ref: reference, dedup_key: attempt.key }),
+        signal: AbortSignal.timeout(8000),
+      });
+      if (!response.ok) throw new Error("Unavailable");
+      if (await response.json() !== true) {
+        setSaveError("This gift couldn’t be recorded. If you’ve paid, don’t pay again. Share your reference with the couple.");
+        return;
+      }
+      remember({ ...attempt, phase: "confirmed" });
+      clearDraft();
+      nextFocus.current = "title";
+      setStage("thanks");
+    } catch {
+      setSaveError("Couldn’t check whether the report was saved. Retry the same reference here, but don’t pay again.");
+    } finally {
+      submitted.current = false;
+      setSaving(false);
+    }
+  }
+
   function startOver() {
     clearAttempt();
     setSaveError("");
     setGift(null);
+    setGiftMethod("demo");
+    setUpiReference("");
     clearDraft();
     setNameCheck(null);
     setDraft({ wishId: wishes[0]?.id ?? "", amount: "", name: "" });
@@ -321,21 +377,46 @@ export default function GuestEnvelope({ wedding, linkToken, inactive }: {
               <button type="button" className="quiet" disabled={saving} onClick={() => editName("")}>Continue anonymously</button>
             </div>}
             <footer className={styles.submit}>
-              <button type="submit" disabled={checkingName || saving || restoredFor !== draftKey || nameCheck?.status === "unavailable"} className="primary w-full">{saving ? "Sending demo gift…" : value === null ? "Send demo gift" : `Send ${formatAmount(value)} demo gift`}</button>
-              <p className="hint">Simulation only. No money will move.</p>
+              <button type="submit" disabled={checkingName || saving || restoredFor !== draftKey || nameCheck?.status === "unavailable"} className="primary w-full">{wedding?.directUpi ? "Continue to UPI" : saving ? "Sending demo gift…" : value === null ? "Send demo gift" : `Send ${formatAmount(value)} demo gift`}</button>
+              <p className="hint">{wedding?.directUpi ? "You’ll review the details before opening your UPI app." : "Simulation only. No money will move."}</p>
             </footer>
           </form>
+        ) : stage === "upi" && gift ? (
+          <section aria-labelledby="guest-step" className={styles.receipt}>
+            <p className="eyebrow">Direct UPI gift</p>
+            <h1 ref={heading} id="guest-step" tabIndex={-1}>Pay {formatAmount(gift.paise)} with UPI</h1>
+            <p className="hint">{gift.wish.name}{wedding ? ` · For ${wedding.couple}` : ""}</p>
+            <UpiPayment uri={!upiReference.trim() && wedding?.directUpi ? buildUpiLink(wedding.directUpi, wedding.couple, gift.paise) : null} hidePayment={!!upiReference.trim()} />
+            <form onSubmit={reportUpi} className="sheet text-left">
+              <label htmlFor="upi-reference">UPI transaction reference</label>
+              <input id="upi-reference" value={upiReference} disabled={saving} maxLength={35} spellCheck={false}
+                autoCapitalize="characters" autoComplete="off" placeholder="Find it in your payment details"
+                onChange={e => { const reference = e.target.value; setUpiReference(reference); setSaveError("");
+                  if (submissionKey.current) {
+                    const valid = readUpiReference(reference);
+                    remember({key: submissionKey.current, gift, method:"upi", phase:"pending", ...(valid ? {reference:valid} : {})});
+                  }
+                }} />
+              <p className="hint">Already paid? Don’t pay again. Enter the reference to let the couple confirm your gift.</p>
+              {saveError && <p className="error" role="alert">{saveError}</p>}
+              <button className="primary w-full" type="submit" disabled={saving}>{saving ? "Sending reference…" : "Send payment reference"}</button>
+            </form>
+            <button type="button" className="quiet w-full" disabled={saving || !!upiReference.trim()} onClick={() => {
+              clearAttempt(); setGift(null); setGiftMethod("demo"); setSaveError(""); nextFocus.current = "title";
+              setStage(wish ? "envelope" : "wishlist");
+            }}>{wish ? "Back to envelope" : "Close"}</button>
+          </section>
         ) : gift && (
           <section className={styles.receipt} aria-labelledby="guest-step">
             {stage === "thanks" && <span className={styles.seal} aria-hidden="true">✓</span>}
-            <p className="eyebrow">{stage === "retry" ? "Your envelope" : "Shagun sent"}</p>
+            <p className="eyebrow">{stage === "retry" ? "Your envelope" : giftMethod === "upi" ? "Awaiting host confirmation" : "Shagun sent"}</p>
             {stage === "thanks" ? <>
               <h1 ref={heading} id="guest-step" tabIndex={-1} lang={gift.language}>{thankYous[gift.language]}</h1>
               {gift.language !== "en" && <p className={styles.translation} lang="en">{thankYous.en}</p>}
-              <p className="hint">{sample ? "Your sample gift is complete." : "Your demo gift is recorded."}</p>
+              <p className="hint">{giftMethod === "upi" ? "Your payment reference was sent to the couple." : sample ? "Your sample gift is complete." : "Your demo gift is recorded."}</p>
             </> : <h1 ref={heading} id="guest-step" tabIndex={-1}>Confirm your gift</h1>}
             <div className={`sheet ${styles.receiptCard}`}>
-              <p className="eyebrow">Demo gift summary</p>
+              <p className="eyebrow">{giftMethod === "upi" ? "UPI gift summary" : "Demo gift summary"}</p>
               <div><strong>{gift.wish.name}</strong><b>{formatAmount(gift.paise)}</b></div>
               <p>From {gift.name || "Anonymous"}</p>
             </div>
@@ -346,7 +427,7 @@ export default function GuestEnvelope({ wedding, linkToken, inactive }: {
                 ? <button type="button" className="quiet w-full" onClick={() => { setSaveError(""); nextFocus.current = "title"; setStage("envelope"); }}>Edit details</button>
                 : <button type="button" className="quiet w-full" onClick={startOver}>Close</button>)}
             </> : <>
-              <p className="hint">No money was transferred.</p>
+              <p className="hint">{giftMethod === "upi" ? "This isn’t a payment receipt. Check your UPI app for the transfer status." : "No money was transferred."}</p>
               <button type="button" className="secondary w-full" onClick={startOver}>{wish ? "Back to wishlist" : "Close"}</button>
             </>}
           </section>
