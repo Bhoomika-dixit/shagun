@@ -3,21 +3,16 @@
 import DemoLedgerPanel from "./demo-ledger-panel";
 import GuestLinkPanel from "./guest-link-panel";
 
-import { createClient, type Session } from "@supabase/supabase-js";
+import type { Session } from "@supabase/supabase-js";
+import { supabase } from "./browser-supabase";
+import HostMoments from "./moments/host-moments";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { demoDraft, emptyDraft, languages, readHostSetup, validateDraft, type Guest, type HostDraft, type Language, type Wish } from "./host-model";
 
-const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
-const key = process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY;
 const canDemo = process.env.NODE_ENV === "development" && process.env.NEXT_PUBLIC_ENABLE_HOST_DEMO === "true";
-type HostView = "home" | "details" | "wishes" | "guests" | "upi" | "share" | "ledger";
+type HostView = "home" | "details" | "wishes" | "guests" | "upi" | "share" | "ledger" | "moments";
 const rupees = new Intl.NumberFormat("en-IN", { style: "currency", currency: "INR", maximumFractionDigits: 2, minimumFractionDigits: 0 });
 const demoStorage = "shagun.host.sample.v1";
-const supabase = (() => {
-  if (!url || !key || !key.startsWith("sb_publishable_")) return null;
-  try { return createClient(url, key); } catch { return null; }
-})();
-
 export default function HostPage() {
   const [authReady, setAuthReady] = useState(!supabase);
   const [session, setSession] = useState<Session | null>(null);
@@ -246,7 +241,10 @@ export default function HostPage() {
   const actions = [
     ...sections,
     {view:"details" as const, title:"Wedding details", description:"Edit the couple’s names", icon:"◇"},
-    ...(!demo ? [{view:"ledger" as const, title:"Gift ledger", description:"Private demo contribution history", icon:"▤"}] : []),
+    ...(!demo ? [
+      {view:"ledger" as const, title:"Gift ledger", description:"Private demo contribution history", icon:"▤"},
+      {view:"moments" as const, title:"Wedding memories", description:"Review notes for the projector", icon:"♡"},
+    ] : []),
   ];
   const title = actions.find(action => action.view === view)?.title;
 
@@ -384,6 +382,7 @@ export default function HostPage() {
               <button type="submit" className="primary w-full studio-save" disabled={busy || conflict}>{busy ? "Saving…" : `Save ${view === "wishes" ? "wishlist" : view === "guests" ? "guest list" : view === "upi" ? "UPI details" : "wedding details"}`}</button>
             </form>
           </>}
+          {view === "moments" && !demo && supabase && hostId && <HostMoments key={hostId} client={supabase} hostId={hostId} />}
           {view === "ledger" && !demo && supabase && <><h1 id="studio-title" tabIndex={-1}>Gift ledger</h1><DemoLedgerPanel client={supabase} /></>}
         </>}
       </main>
