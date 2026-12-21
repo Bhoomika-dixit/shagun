@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { defaultThankYouLanguage, formatAmount, parseAmount, readGiftAttempt, readGiftDraft, readGuestNameMatch, thankYous, type Gift, type GiftAttempt, type GiftDraft, type GuestNameMatch, type PublicWedding } from "./guest-model";
 import styles from "./guest.module.css";
+import GuestMoment from "../moments/guest-moment";
 
 type Stage = "wishlist" | "envelope" | "retry" | "thanks";
 type NameCheck =
@@ -11,8 +12,8 @@ type NameCheck =
 
 const emptyWishes: PublicWedding["wishes"] = [];
 
-export default function GuestEnvelope({ wedding, linkToken, inactive }: {
-  wedding: PublicWedding | null; linkToken?: string; inactive?: ReactNode;
+export default function GuestEnvelope({ wedding, linkToken, inactive, momentsEnabled = false }: {
+  wedding: PublicWedding | null; linkToken?: string; inactive?: ReactNode; momentsEnabled?: boolean;
 }) {
   const wishes = wedding?.wishes ?? emptyWishes;
   const sample = !linkToken;
@@ -277,6 +278,7 @@ export default function GuestEnvelope({ wedding, linkToken, inactive }: {
             <h1 ref={heading} tabIndex={-1}>{wedding?.couple}</h1>
             <p className="sub">Having you there is the best gift.<br />If you’d like, send a little shagun.</p>
           </div>
+          {momentsEnabled && linkToken && <GuestMoment linkToken={linkToken} />}
           <section aria-labelledby="wishes">
             <h2 id="wishes">Our wishlist</h2>
             <p className="hint">Pick a wish. Give whatever feels right.</p>
