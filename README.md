@@ -30,3 +30,14 @@ Start with `npm test`, `node --experimental-strip-types --test app/guest/guest-m
 Publishing an empty wishlist takes the guest link offline; publishing a nonempty list again reuses the same QR. A pending demo gift can be retried across refreshes in the same browser tab when session storage is available. If the link is paused, an already-recorded gift can still be confirmed in that tab. Demo gift writes are throttled per wedding. The original standalone mock remains in `index.html`, `app.js`, and `style.css`. Shagun does not verify UPI IDs or process real payments.
 
 Save the guest list and publish the wishlist to apply guest-name and language changes to the invite. A published invite can check one exact guest name at a time (ignoring case and extra whitespace), but never sends the full roster. Guests pick a match, use a typed name if unmatched, or leave the name blank. The host’s assigned language is shown first, followed by English; typed names and anonymous gifts get English only. Name selection is not identity verification, and hosted thank-yous are not payment receipts.
+
+## Wedding memories and projector
+
+Apply `wedding-moments-schema.sql` **once** on a staging database after the host and guest-link schemas. It is additive, and existing invites start with memory collection off. Deploy this branch against that staging database; do not change payment settings.
+
+1. On the host dashboard, publish your guest link, open **Wedding memories**, and choose **Allow guests to share**.
+2. Open that invite on a phone and use **Share a wedding memory**. Pick bride, groom, or both; add a memory and a note. No gift or sign-in is required. Projector permission is optional and off by default.
+3. From the host account, refresh the memory list. Approve a note that has permission, then open **Open projector in a new tab** on the signed-in projection computer. Only approved notes rotate on the fullscreen view. **Hide from projector** removes a note on the next refresh, normally within three seconds while the projector tab is visible and connected. Pausing collection doesn’t hide approved notes.
+4. Send another note without permission. It should appear to the couple but have no approval button. Signed-out visitors to the projector page should see only the sign-in prompt. Pausing the invite or memory collection stops new submissions. The sample guest wishlist remains unchanged.
+
+Use a dedicated projector display or tab, not a mirror of the host dashboard. No public projector link, uploads, or real payments are part of this feature. Only the owning host can read the submissions; guests can submit but not read them. The guest flow is capped at 500 notes per wedding. Use fictional guest data for judging.
