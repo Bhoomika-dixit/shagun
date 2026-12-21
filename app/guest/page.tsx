@@ -39,7 +39,17 @@ export default async function GuestPage({ searchParams }: { searchParams: Promis
     const data: unknown = await response.json();
     if (data === null) return <GuestEnvelope key={w} wedding={null} linkToken={w} inactive={<LinkMessage />} />;
     const wedding = toPublicWedding(data);
-    return wedding ? <GuestEnvelope key={w} wedding={wedding} linkToken={w} /> : <LinkMessage unavailable />;
+    if (!wedding) return <LinkMessage unavailable />;
+    // New feature is optional: an absent or slow migration never breaks gifting.
+    let momentsEnabled = false;
+    try {
+      const result = await fetch(new URL("/rest/v1/rpc/guest_moments_enabled", url), {
+        method: "POST", headers: { apikey: key, "Content-Type": "application/json" },
+        body: JSON.stringify({ link_token: w }), cache: "no-store", signal: AbortSignal.timeout(1500),
+      });
+      momentsEnabled = result.ok && await result.json() === true;
+    } catch { /* keep the wishlist available */ }
+    return <GuestEnvelope key={w} wedding={wedding} linkToken={w} momentsEnabled={momentsEnabled} />;
   } catch {
     return <LinkMessage unavailable />;
   }
